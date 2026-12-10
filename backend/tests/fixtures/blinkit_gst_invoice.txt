@@ -1,0 +1,12 @@
+blinkit Tax Invoice
+Sold By / Seller
+BLINK COMMERCE PRIVATE LIMITED
+BCPL - Delhi Sample Store ES001
+Invoice Number : C364397T25030001
+Order Id : 1299195773
+Invoice Date : 10-Sep-2025
+Place of Supply : Delhi
+Sr. no UPC Item Description MRP Discount Qty. Taxable Value CGST (%) CGST (INR) SGST (%) SGST (INR) Cess (%) Additional Cess Val Total
+1 8906133853419 GOBOULT X70 TWS Earbuds (Blue)(Box)(X70) (HSN-85183011) 4999.00 4200.00 1 677.12 9.00 60.94 9.00 60.94 0.00 0.00 799.00
+Total 1 60.94 60.94 799.00
+Blink Commerce Private Limited (formerly known as Grofers India Private Limited)

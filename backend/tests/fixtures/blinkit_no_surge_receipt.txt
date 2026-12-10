@@ -1,0 +1,9 @@
+Blinkit Order Summary
+Order Id: BLK-9948202
+Order Date: 16-Nov-2025
+1. Mother Dairy Curd 400 g x 1  35.00
+2. Britannia Brown Bread 400 g x 2  90.00
+Subtotal: 125.00
+Handling Fee: 4.00
+Delivery Fee: 0.00
+Grand Total: 129.00

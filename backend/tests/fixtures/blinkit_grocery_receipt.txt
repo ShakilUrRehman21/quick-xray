@@ -1,0 +1,14 @@
+Blinkit Order Summary
+Blink Commerce Private Limited
+Order Id: BLK-9948201
+Order Date: 15-Nov-2025 18:45
+1. Amul Taaza Toned Milk 500 ml x 2  54.00
+2. Tata Salt 1 kg x 1  28.00
+3. Lay's Classic Salted Chips (Pack of 2) x 1  40.00
+Subtotal: 122.00
+Handling Charge: 4.00
+Delivery Charge: 15.00
+Rain Surge Fee: 10.00
+Tax: 0.00
+Coupon Discount: 15.00
+Grand Total: 136.00

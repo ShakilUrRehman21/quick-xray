@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+duckdb
+pdfplumber
+pydantic
+python-multipart
+pytest
+httpx
+rapidocr-onnxruntime
