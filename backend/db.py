@@ -268,3 +268,9 @@ def update_order_review(
         query = f"UPDATE orders SET {', '.join(assignments)} WHERE order_id = ?"
         db.execute(query, params)
         return True
+
+
+def clear_all_orders(conn: duckdb.DuckDBPyConnection | None = None) -> None:
+    with get_connection(conn) as db:
+        db.execute("DELETE FROM line_items")
+        db.execute("DELETE FROM orders")

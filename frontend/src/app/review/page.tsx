@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Check, CheckCircle2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Calculator, Check, CheckCircle2 } from "lucide-react";
+import { useLedger } from "@/components/LedgerContext";
+import { PerspectiveCard } from "@/components/PerspectiveCard";
 import { PlatformBadge } from "@/components/PlatformBadge";
-import { fetchOrders, updateOrderReview } from "@/lib/api";
+import { updateOrderReview } from "@/lib/api";
 import { formatINR, formatShortDate } from "@/lib/format";
 import type { ParsedOrder } from "@/lib/types";
 
@@ -30,58 +32,78 @@ function toDraft(order: ParsedOrder): DraftOrderFields {
 }
 
 export default function ReviewQueuePage() {
-  const [orders, setOrders] = useState<ParsedOrder[]>([]);
+  const { orders: allOrders, loading, refresh } = useLedger();
   const [drafts, setDrafts] = useState<Record<string, DraftOrderFields>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
-  const loadQueue = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const flagged = await fetchOrders(true);
-      setOrders(flagged);
-      const nextDrafts: Record<string, DraftOrderFields> = {};
-      for (const order of flagged) {
-        nextDrafts[order.order_id] = toDraft(order);
-      }
-      setDrafts(nextDrafts);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to load review queue."
+  const orders = useMemo(
+    () => allOrders.filter((order) => order.needs_review),
+    [allOrders]
+  );
+
+  const totalDiscrepancy = useMemo(() => {
+    return orders.reduce((acc, order) => {
+      const draft = drafts[order.order_id] ?? toDraft(order);
+      const itemsSum = order.line_items.reduce(
+        (sum, item) => sum + item.total_price,
+        0
       );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadQueue();
-  }, [loadQueue]);
+      const computed =
+        itemsSum +
+        (Number(draft.handling_fee) || 0) +
+        (Number(draft.delivery_fee) || 0) +
+        (Number(draft.surge_fee) || 0) +
+        (Number(draft.tax) || 0) -
+        (Number(draft.discount) || 0);
+      return acc + Math.abs(computed - (Number(draft.grand_total) || 0));
+    }, 0);
+  }, [orders, drafts]);
 
   const handleFieldChange = (
-    orderId: string,
+    order: ParsedOrder,
     field: keyof DraftOrderFields,
     value: string
   ) => {
     setDrafts((prev) => ({
       ...prev,
-      [orderId]: {
-        ...prev[orderId],
+      [order.order_id]: {
+        ...(prev[order.order_id] ?? toDraft(order)),
         [field]: value,
       },
     }));
   };
 
-  const handleSave = async (orderId: string) => {
-    const draft = drafts[orderId];
-    if (!draft) return;
+  const handleAutoBalance = (order: ParsedOrder) => {
+    const draft = drafts[order.order_id] ?? toDraft(order);
+    const itemsSum = order.line_items.reduce(
+      (acc, item) => acc + item.total_price,
+      0
+    );
+    const computedGrandTotal =
+      itemsSum +
+      (Number(draft.handling_fee) || 0) +
+      (Number(draft.delivery_fee) || 0) +
+      (Number(draft.surge_fee) || 0) +
+      (Number(draft.tax) || 0) -
+      (Number(draft.discount) || 0);
 
-    setSavingId(orderId);
-    setError(null);
+    setDrafts((prev) => ({
+      ...prev,
+      [order.order_id]: {
+        ...draft,
+        subtotal: itemsSum.toFixed(2),
+        grand_total: computedGrandTotal.toFixed(2),
+      },
+    }));
+  };
+
+  const handleSave = async (order: ParsedOrder) => {
+    const draft = drafts[order.order_id] ?? toDraft(order);
+    setSavingId(order.order_id);
+    setSaveError(null);
     try {
-      await updateOrderReview(orderId, {
+      await updateOrderReview(order.order_id, {
         needs_review: false,
         subtotal: Number(draft.subtotal) || 0,
         handling_fee: Number(draft.handling_fee) || 0,
@@ -91,11 +113,10 @@ export default function ReviewQueuePage() {
         discount: Number(draft.discount) || 0,
         grand_total: Number(draft.grand_total) || 0,
       });
-      await loadQueue();
-      window.dispatchEvent(new Event("quickxray:refresh"));
+      await refresh();
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : `Failed to save ${orderId}.`
+      setSaveError(
+        err instanceof Error ? err.message : `Failed to save ${order.order_id}.`
       );
     } finally {
       setSavingId(null);
@@ -104,32 +125,68 @@ export default function ReviewQueuePage() {
 
   return (
     <div className="space-y-6">
-      <div className="border-b border-zinc-200 pb-4">
-        <p className="font-mono text-[11px] uppercase tracking-widest text-zinc-500">
+      <div className="border-b border-[#1e2230] pb-4">
+        <p className="font-mono text-[11px] uppercase tracking-widest text-[#FB923C]">
           Arithmetic Reconciliation
         </p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-950">
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
           Review Queue
         </h1>
       </div>
 
-      {error && (
-        <div className="border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">
-          {error}
+      {saveError && (
+        <div className="border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-300">
+          {saveError}
         </div>
       )}
 
+      {/* Queue Summary Strip */}
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <PerspectiveCard spotlightColor="rgba(251, 146, 60, 0.16)">
+          <div className="p-4">
+            <p className="font-mono text-[11px] uppercase tracking-widest text-zinc-400">
+              Pending Review
+            </p>
+            <p className="mt-1.5 font-mono text-2xl font-semibold text-white tabular-nums">
+              {orders.length}
+            </p>
+          </div>
+        </PerspectiveCard>
+
+        <PerspectiveCard spotlightColor="rgba(244, 63, 94, 0.16)">
+          <div className="p-4">
+            <p className="font-mono text-[11px] uppercase tracking-widest text-zinc-400">
+              Combined Discrepancy
+            </p>
+            <p className="mt-1.5 font-mono text-2xl font-semibold text-rose-400 tabular-nums">
+              {formatINR(totalDiscrepancy)}
+            </p>
+          </div>
+        </PerspectiveCard>
+
+        <PerspectiveCard spotlightColor="rgba(255, 255, 255, 0.1)">
+          <div className="p-4">
+            <p className="font-mono text-[11px] uppercase tracking-widest text-zinc-400">
+              Validation Threshold
+            </p>
+            <p className="mt-1.5 font-mono text-2xl font-semibold text-white tabular-nums">
+              ±₹1.00
+            </p>
+          </div>
+        </PerspectiveCard>
+      </section>
+
       {loading ? (
-        <div className="border border-zinc-200 bg-white px-4 py-12 text-center font-mono text-xs text-zinc-500">
+        <div className="border border-[#1e2230] bg-[#0c0e14] px-4 py-12 text-center font-mono text-xs text-zinc-500">
           Loading flagged orders...
         </div>
       ) : orders.length === 0 ? (
-        <div className="flex flex-col items-center justify-center border border-zinc-200 bg-white px-6 py-14 text-center">
-          <CheckCircle2 className="h-6 w-6 text-emerald-700" strokeWidth={1.5} />
-          <p className="mt-3 font-mono text-sm font-medium text-zinc-950">
+        <div className="flex flex-col items-center justify-center border border-[#1e2230] bg-[#0c0e14] px-6 py-16 text-center">
+          <CheckCircle2 className="h-6 w-6 text-emerald-400" strokeWidth={1.5} />
+          <p className="mt-3 font-mono text-sm font-medium text-white">
             Review Queue Empty
           </p>
-          <p className="mt-1 text-xs text-zinc-500">
+          <p className="mt-1 text-xs text-zinc-400">
             All uploaded invoices pass arithmetic validation within tolerance.
           </p>
         </div>
@@ -154,29 +211,25 @@ export default function ReviewQueuePage() {
             return (
               <section
                 key={order.order_id}
-                className="border border-zinc-200 bg-white"
+                className="border border-[#1e2230] bg-[#0c0e14]"
               >
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 bg-zinc-50 px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1e2230] bg-[#080a0f] px-4 py-3">
                   <div className="flex flex-wrap items-center gap-3">
-                    <span className="font-mono text-sm font-semibold text-zinc-950">
+                    <span className="font-mono text-sm font-semibold text-white">
                       {order.order_id}
                     </span>
                     <PlatformBadge platform={order.platform} />
-                    <span className="font-mono text-xs text-zinc-600 tabular-nums">
+                    <span className="font-mono text-xs text-zinc-400 tabular-nums">
                       {formatShortDate(order.order_date)}
-                    </span>
-                    <span className="font-mono text-xs text-zinc-500 tabular-nums">
-                      Items Sum: {formatINR(itemsSum)} ({order.line_items.length}{" "}
-                      items)
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span
-                      className={`border px-2 py-0.5 font-mono text-xs tabular-nums ${
+                      className={`border px-2 py-1 font-mono text-xs tabular-nums ${
                         balanced
-                          ? "border-emerald-300 bg-emerald-50 text-emerald-700"
-                          : "border-red-300 bg-red-50 text-red-700"
+                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
+                          : "border-rose-500/40 bg-rose-500/10 text-rose-400"
                       }`}
                     >
                       Delta: {delta >= 0 ? "+" : ""}
@@ -184,43 +237,97 @@ export default function ReviewQueuePage() {
                     </span>
                     <button
                       type="button"
+                      onClick={() => handleAutoBalance(order)}
+                      className="inline-flex items-center gap-1.5 border border-[#262c3d] bg-[#11141d] px-2.5 py-1.5 font-mono text-xs uppercase tracking-wider text-zinc-200 hover:border-zinc-400"
+                    >
+                      <Calculator className="h-3.5 w-3.5 text-[#FACC15]" />
+                      Auto-Balance
+                    </button>
+                    <button
+                      type="button"
                       disabled={savingId === order.order_id}
-                      onClick={() => void handleSave(order.order_id)}
-                      className="inline-flex items-center gap-1.5 border border-zinc-950 bg-zinc-950 px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-white hover:bg-zinc-800 disabled:opacity-50"
+                      onClick={() => void handleSave(order)}
+                      className="inline-flex items-center gap-1.5 border border-zinc-100 bg-zinc-100 px-3 py-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-zinc-950 hover:bg-white disabled:opacity-50"
                     >
                       <Check className="h-3.5 w-3.5" />
-                      {savingId === order.order_id ? "Saving..." : "Save"}
+                      {savingId === order.order_id ? "Saving..." : "Save & Verify"}
                     </button>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4 lg:grid-cols-7">
-                  {(
-                    [
-                      ["subtotal", "Subtotal"],
-                      ["handling_fee", "Handling Fee"],
-                      ["delivery_fee", "Delivery Fee"],
-                      ["surge_fee", "Surge Fee"],
-                      ["tax", "Tax"],
-                      ["discount", "Discount"],
-                      ["grand_total", "Grand Total"],
-                    ] as const
-                  ).map(([field, label]) => (
-                    <label key={field} className="block">
-                      <span className="block font-mono text-[10px] uppercase tracking-wider text-zinc-500">
-                        {label}
+                <div className="grid grid-cols-1 lg:grid-cols-12">
+                  {/* Left: Line items context */}
+                  <div className="border-b border-[#1e2230] bg-[#080a0f]/60 p-4 lg:col-span-5 lg:border-b-0 lg:border-r">
+                    <div className="flex items-center justify-between pb-2">
+                      <span className="font-mono text-[11px] font-semibold uppercase tracking-widest text-zinc-400">
+                        Parsed Line Items ({order.line_items.length})
                       </span>
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={draft[field]}
-                        onChange={(e) =>
-                          handleFieldChange(order.order_id, field, e.target.value)
-                        }
-                        className="mt-1 w-full border border-zinc-300 bg-white px-2.5 py-1.5 font-mono text-xs text-zinc-950 tabular-nums focus:border-zinc-950 focus:outline-none"
-                      />
-                    </label>
-                  ))}
+                      <span className="font-mono text-xs font-semibold text-white tabular-nums">
+                        Sum: {formatINR(itemsSum)}
+                      </span>
+                    </div>
+                    <div className="divide-y divide-[#1e2230] border border-[#1e2230] bg-[#0c0e14]">
+                      {order.line_items.map((item, idx) => (
+                        <div
+                          key={`${order.order_id}-rev-item-${idx}`}
+                          className="flex items-center justify-between px-3 py-2 text-xs"
+                        >
+                          <span className="truncate pr-2 text-zinc-200">
+                            {item.raw_name}
+                          </span>
+                          <span className="shrink-0 font-mono text-zinc-400 tabular-nums">
+                            {item.quantity} x {formatINR(item.unit_price)} ={" "}
+                            <span className="text-white">
+                              {formatINR(item.total_price)}
+                            </span>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Right: Editable equation fields */}
+                  <div className="p-4 lg:col-span-7">
+                    <div className="mb-3 flex items-center justify-between font-mono text-[11px] text-zinc-400">
+                      <span className="uppercase tracking-widest">
+                        Ledger Fields
+                      </span>
+                      <span className="tabular-nums">
+                        Computed Total:{" "}
+                        <span className="font-semibold text-white">
+                          {formatINR(computed)}
+                        </span>
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                      {(
+                        [
+                          ["subtotal", "Subtotal"],
+                          ["handling_fee", "Handling Fee"],
+                          ["delivery_fee", "Delivery Fee"],
+                          ["surge_fee", "Surge Fee"],
+                          ["tax", "Tax / GST"],
+                          ["discount", "Discount"],
+                          ["grand_total", "Grand Total"],
+                        ] as const
+                      ).map(([field, label]) => (
+                        <label key={field} className="block">
+                          <span className="block font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                            {label}
+                          </span>
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={draft[field]}
+                            onChange={(e) =>
+                              handleFieldChange(order, field, e.target.value)
+                            }
+                            className="mt-1 w-full border border-[#262c3d] bg-[#080a0f] px-2.5 py-1.5 font-mono text-xs text-white tabular-nums focus:border-[#FACC15] focus:outline-none"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </section>
             );

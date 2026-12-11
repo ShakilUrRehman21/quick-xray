@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import hashlib
 import os
 import tempfile
@@ -11,10 +12,18 @@ from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from analytics import get_inflation_stats, get_monthly_fee_stats, get_overview_stats
-from db import file_hash_exists, get_orders, init_db, insert_order, update_order_review
-from models import ParsedOrder, ReviewUpdate, UploadResponse
+from db import (
+    clear_all_orders,
+    file_hash_exists,
+    get_orders,
+    init_db,
+    insert_order,
+    update_order_review,
+)
+from models import LineItem, ParsedOrder, ReviewUpdate, UploadResponse
 from parsers import PARSERS
 from parsers.common import extract_text_from_pdf
+from parsers.normalizer import normalize_item_name
 from validator import validate_order
 
 
@@ -124,3 +133,101 @@ def stats_fees() -> list[dict[str, str | float]]:
 @app.get("/stats/inflation")
 def stats_inflation() -> list[dict[str, object]]:
     return get_inflation_stats()
+
+
+@app.post("/demo/seed")
+def seed_demo_orders() -> dict[str, int]:
+    demo_specs = [
+        ("DEMO-BLK-101", "blinkit", datetime(2025, 10, 4, 9, 30, tzinfo=timezone.utc), 4.0, 15.0, 0.0, 0.0, 10.0, False, [
+            ("Amul Taaza Toned Milk 500 ml", 2, 27.0, 54.0),
+            ("Tata Salt 1 kg", 1, 28.0, 28.0),
+            ("Harvest Gold Brown Bread 400 g", 1, 45.0, 45.0),
+        ]),
+        ("DEMO-ZEP-102", "zepto", datetime(2025, 10, 16, 19, 15, tzinfo=timezone.utc), 5.0, 20.0, 10.0, 0.0, 5.0, False, [
+            ("Amul Taaza Toned Milk 500ml", 2, 26.0, 52.0),
+            ("Lay's Classic Salted Chips (Pack of 2)", 1, 40.0, 40.0),
+            ("Farm Fresh Eggs (Pack of 6)", 1, 72.0, 72.0),
+        ]),
+        ("DEMO-SWG-103", "swiggy", datetime(2025, 10, 28, 21, 10, tzinfo=timezone.utc), 6.0, 25.0, 15.0, 0.0, 15.0, False, [
+            ("Tata Salt (1 kg)", 1, 29.0, 29.0),
+            ("Amul Butter 100 g", 2, 56.0, 112.0),
+        ]),
+        ("DEMO-BLK-104", "blinkit", datetime(2025, 11, 6, 11, 0, tzinfo=timezone.utc), 4.0, 0.0, 12.0, 0.0, 0.0, False, [
+            ("Amul Taaza Toned Milk 500 ml", 2, 29.0, 58.0),
+            ("Harvest Gold Brown Bread 400 g", 1, 48.0, 48.0),
+        ]),
+        ("DEMO-ZEP-105", "zepto", datetime(2025, 11, 19, 17, 45, tzinfo=timezone.utc), 5.0, 15.0, 8.0, 0.0, 10.0, False, [
+            ("Tata Salt 1 kg", 1, 31.0, 31.0),
+            ("Farm Fresh Eggs (Pack of 6)", 1, 78.0, 78.0),
+            ("Amul Butter 100 g", 1, 58.0, 58.0),
+        ]),
+        ("DEMO-SWG-106", "swiggy", datetime(2025, 11, 29, 20, 30, tzinfo=timezone.utc), 6.0, 25.0, 20.0, 0.0, 12.0, False, [
+            ("Amul Taaza Toned Milk 500 ml", 2, 30.0, 60.0),
+            ("Lay's Classic Salted Chips (Pack of 2)", 2, 42.0, 84.0),
+        ]),
+        ("DEMO-BLK-107", "blinkit", datetime(2025, 12, 3, 10, 20, tzinfo=timezone.utc), 5.0, 15.0, 0.0, 121.88, 0.0, False, [
+            ("GOBOULT X70 TWS Earbuds (Blue)(Box)(X70)", 1, 677.12, 677.12),
+        ]),
+        ("DEMO-SWG-108", "swiggy", datetime(2025, 12, 6, 22, 5, tzinfo=timezone.utc), 7.0, 20.0, 15.0, 0.0, 0.0, True, [
+            ("Farm Fresh Eggs (Pack of 6)", 1, 84.0, 84.0),
+            ("Amul Butter 100 g", 1, 60.0, 60.0),
+        ]),
+    ]
+
+    inserted = 0
+    for (
+        order_id,
+        platform,
+        order_date,
+        handling_fee,
+        delivery_fee,
+        surge_fee,
+        tax,
+        discount,
+        needs_review,
+        raw_items,
+    ) in demo_specs:
+        file_hash = f"demo-{order_id.lower()}"
+        if file_hash_exists(file_hash):
+            continue
+        items = [
+            LineItem(
+                raw_name=name,
+                canonical_name=normalize_item_name(name),
+                quantity=float(qty),
+                unit_price=unit_price,
+                total_price=total_price,
+            )
+            for name, qty, unit_price, total_price in raw_items
+        ]
+        subtotal = round(sum(i.total_price for i in items), 2)
+        grand_total = round(
+            subtotal + handling_fee + delivery_fee + surge_fee + tax - discount, 2
+        )
+        if needs_review:
+            grand_total = round(grand_total + 12.0, 2)
+        order = ParsedOrder(
+            order_id=order_id,
+            platform=platform,  # type: ignore[arg-type]
+            order_date=order_date,
+            subtotal=subtotal,
+            handling_fee=handling_fee,
+            delivery_fee=delivery_fee,
+            surge_fee=surge_fee,
+            tax=tax,
+            discount=discount,
+            grand_total=grand_total,
+            line_items=items,
+            needs_review=needs_review,
+            file_hash=file_hash,
+        )
+        insert_order(order)
+        inserted += 1
+
+    return {"inserted": inserted}
+
+
+@app.delete("/demo/reset")
+def reset_demo_orders() -> dict[str, str]:
+    clear_all_orders()
+    return {"status": "cleared"}

@@ -102,3 +102,15 @@ export function updateOrderReview(
     }
   );
 }
+
+export function seedDemoOrders(): Promise<{ inserted: number }> {
+  return requestJson<{ inserted: number }>("/demo/seed", {
+    method: "POST",
+  });
+}
+
+export function resetAllOrders(): Promise<{ status: string }> {
+  return requestJson<{ status: string }>("/demo/reset", {
+    method: "DELETE",
+  });
+}
