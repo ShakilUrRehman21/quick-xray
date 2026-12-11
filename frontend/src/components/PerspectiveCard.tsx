@@ -14,7 +14,7 @@ interface PerspectiveCardProps {
 export function PerspectiveCard({
   children,
   className = "",
-  spotlightColor = "rgba(255, 255, 255, 0.08)",
+  spotlightColor = "rgba(4, 120, 87, 0.08)",
   onClick,
   active = false,
 }: PerspectiveCardProps) {
@@ -61,8 +61,8 @@ export function PerspectiveCard({
         whileTap={onClick ? { scale: 0.99 } : undefined}
         className={`relative h-full overflow-hidden border transition-colors ${
           active
-            ? "border-zinc-100 bg-[#12151f]"
-            : "border-[#1e2230] bg-[#0c0e14] hover:border-[#343b52]"
+            ? "border-[#047857] bg-[#f2ede4]"
+            : "border-[#e4ddd0] bg-white hover:border-[#b8ae9c]"
         } ${onClick ? "cursor-pointer" : ""} ${className}`}
       >
         <div

@@ -92,18 +92,18 @@ export default function InflationPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#1e2230] pb-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#e4ddd0] pb-4">
         <div>
-          <p className="font-mono text-[11px] uppercase tracking-widest text-[#C084FC]">
+          <p className="font-mono text-[11px] uppercase tracking-widest text-[#6D28D9]">
             Unit Price Drift
           </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#181615] sm:text-3xl">
             Personal Inflation Tracker
           </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center border border-[#262c3d] bg-[#080a0f] p-0.5">
+          <div className="flex items-center border border-[#e4ddd0] bg-[#f2ede4] p-0.5">
             {(
               [
                 ["all", "All"],
@@ -119,8 +119,8 @@ export default function InflationPage() {
                   onClick={() => setDirection(key)}
                   className={`relative px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider transition-colors ${
                     active
-                      ? "font-semibold text-zinc-950"
-                      : "text-zinc-400 hover:text-white"
+                      ? "font-semibold text-white"
+                      : "text-[#78716c] hover:text-[#181615]"
                   }`}
                 >
                   {active && (
@@ -131,7 +131,7 @@ export default function InflationPage() {
                         stiffness: 500,
                         damping: 36,
                       }}
-                      className="absolute inset-0 bg-zinc-100"
+                      className="absolute inset-0 bg-[#047857]"
                     />
                   )}
                   <span className="relative z-10">{label}</span>
@@ -144,7 +144,7 @@ export default function InflationPage() {
             aria-label="Sort inflation items"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as SortKey)}
-            className="border border-[#262c3d] bg-[#080a0f] px-2.5 py-1.5 font-mono text-xs text-zinc-200 focus:border-zinc-400 focus:outline-none"
+            className="border border-[#e4ddd0] bg-white px-2.5 py-1.5 font-mono text-xs text-[#181615] focus:border-[#047857] focus:outline-none"
           >
             <option value="pct_change">Sort: Highest % Change</option>
             <option value="purchase_count">Sort: Most Purchased</option>
@@ -152,51 +152,51 @@ export default function InflationPage() {
           </select>
 
           <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#78716c]" />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search canonical items..."
-              className="w-full border border-[#262c3d] bg-[#080a0f] py-1.5 pl-9 pr-3 font-mono text-xs text-white placeholder:text-zinc-500 focus:border-zinc-400 focus:outline-none"
+              className="w-full border border-[#e4ddd0] bg-white py-1.5 pl-9 pr-3 font-mono text-xs text-[#181615] placeholder:text-[#78716c] focus:border-[#047857] focus:outline-none"
             />
           </div>
         </div>
       </div>
 
       {error && (
-        <div className="border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-300">
+        <div className="border border-[#C2410C]/40 bg-[#C2410C]/10 px-4 py-3 text-sm text-[#C2410C]">
           {error}
         </div>
       )}
 
       {/* 4-Column 3D Perspective Summary */}
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <PerspectiveCard spotlightColor="rgba(192, 132, 252, 0.16)">
+        <PerspectiveCard spotlightColor="rgba(109, 40, 217, 0.08)">
           <div className="p-4">
-            <p className="font-mono text-[11px] uppercase tracking-widest text-zinc-400">
+            <p className="font-mono text-[11px] uppercase tracking-widest text-[#78716c]">
               Repeat Staples Tracked
             </p>
-            <p className="mt-1.5 font-mono text-2xl font-semibold text-white tabular-nums">
+            <p className="mt-1.5 font-mono text-2xl font-semibold text-[#181615] tabular-nums">
               <AnimatedNumber
                 value={items.length}
                 formatter={(v) => String(Math.round(v))}
               />
             </p>
-            <p className="mt-1 font-mono text-[11px] text-zinc-500">
+            <p className="mt-1 font-mono text-[11px] text-[#78716c]">
               Items purchased 2+ times
             </p>
           </div>
         </PerspectiveCard>
 
-        <PerspectiveCard spotlightColor="rgba(244, 63, 94, 0.16)">
+        <PerspectiveCard spotlightColor="rgba(194, 65, 12, 0.09)">
           <div className="p-4">
-            <p className="font-mono text-[11px] uppercase tracking-widest text-zinc-400">
+            <p className="font-mono text-[11px] uppercase tracking-widest text-[#78716c]">
               Avg Basket Drift
             </p>
             <p
               className={`mt-1.5 font-mono text-2xl font-semibold tabular-nums ${
-                summary.avgDrift > 0 ? "text-rose-400" : "text-emerald-400"
+                summary.avgDrift > 0 ? "text-[#C2410C]" : "text-[#047857]"
               }`}
             >
               {summary.avgDrift > 0 ? "+" : ""}
@@ -205,26 +205,26 @@ export default function InflationPage() {
                 formatter={(v) => `${v.toFixed(2)}%`}
               />
             </p>
-            <p className="mt-1 font-mono text-[11px] text-zinc-500">
+            <p className="mt-1 font-mono text-[11px] text-[#78716c]">
               Mean unit price movement
             </p>
           </div>
         </PerspectiveCard>
 
         <PerspectiveCard
-          spotlightColor="rgba(244, 63, 94, 0.2)"
+          spotlightColor="rgba(194, 65, 12, 0.1)"
           onClick={() =>
             summary.steepest && setExpandedItem(summary.steepest.canonical_name)
           }
         >
           <div className="p-4">
-            <p className="font-mono text-[11px] uppercase tracking-widest text-zinc-400">
+            <p className="font-mono text-[11px] uppercase tracking-widest text-[#78716c]">
               Steepest Hike
             </p>
-            <p className="mt-1.5 truncate font-medium capitalize text-white">
+            <p className="mt-1.5 truncate font-medium capitalize text-[#181615]">
               {summary.steepest ? summary.steepest.canonical_name : "--"}
             </p>
-            <p className="mt-1 font-mono text-xs font-semibold text-rose-400 tabular-nums">
+            <p className="mt-1 font-mono text-xs font-semibold text-[#C2410C] tabular-nums">
               {summary.steepest
                 ? `+${summary.steepest.pct_change.toFixed(2)}% (click to inspect)`
                 : "No data"}
@@ -233,19 +233,19 @@ export default function InflationPage() {
         </PerspectiveCard>
 
         <PerspectiveCard
-          spotlightColor="rgba(16, 185, 129, 0.16)"
+          spotlightColor="rgba(4, 120, 87, 0.1)"
           onClick={() =>
             summary.bestDrop && setExpandedItem(summary.bestDrop.canonical_name)
           }
         >
           <div className="p-4">
-            <p className="font-mono text-[11px] uppercase tracking-widest text-zinc-400">
+            <p className="font-mono text-[11px] uppercase tracking-widest text-[#78716c]">
               Lowest Drift / Drop
             </p>
-            <p className="mt-1.5 truncate font-medium capitalize text-white">
+            <p className="mt-1.5 truncate font-medium capitalize text-[#181615]">
               {summary.bestDrop ? summary.bestDrop.canonical_name : "--"}
             </p>
-            <p className="mt-1 font-mono text-xs font-semibold text-emerald-400 tabular-nums">
+            <p className="mt-1 font-mono text-xs font-semibold text-[#047857] tabular-nums">
               {summary.bestDrop
                 ? `${summary.bestDrop.pct_change > 0 ? "+" : ""}${summary.bestDrop.pct_change.toFixed(2)}%`
                 : "No data"}
@@ -254,12 +254,12 @@ export default function InflationPage() {
         </PerspectiveCard>
       </section>
 
-      <section className="border border-[#1e2230] bg-[#0c0e14]">
-        <div className="flex items-center justify-between border-b border-[#1e2230] px-4 py-3">
-          <h2 className="font-mono text-xs font-semibold uppercase tracking-widest text-zinc-200">
+      <section className="border border-[#e4ddd0] bg-white">
+        <div className="flex items-center justify-between border-b border-[#e4ddd0] px-4 py-3">
+          <h2 className="font-mono text-xs font-semibold uppercase tracking-widest text-[#181615]">
             Repeat Purchases ({filteredSorted.length})
           </h2>
-          <span className="font-mono text-[11px] text-zinc-500">
+          <span className="font-mono text-[11px] text-[#78716c]">
             Click any row to inspect unit price trajectory across platforms
           </span>
         </div>
@@ -267,7 +267,7 @@ export default function InflationPage() {
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-sm">
             <thead>
-              <tr className="border-b border-[#1e2230] bg-[#080a0f] font-mono text-[11px] uppercase tracking-wider text-zinc-500">
+              <tr className="border-b border-[#e4ddd0] bg-[#f2ede4] font-mono text-[11px] uppercase tracking-wider text-[#78716c]">
                 <th className="w-8 px-3 py-2.5" />
                 <th className="px-4 py-2.5 font-medium">Canonical Item</th>
                 <th className="px-4 py-2.5 font-medium text-right">Purchases</th>
@@ -277,12 +277,12 @@ export default function InflationPage() {
                 <th className="px-4 py-2.5 font-medium">Cheapest Platform</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#1e2230]">
+            <tbody className="divide-y divide-[#e4ddd0]">
               {loading ? (
                 <tr>
                   <td
                     colSpan={7}
-                    className="px-4 py-10 text-center font-mono text-xs text-zinc-500"
+                    className="px-4 py-10 text-center font-mono text-xs text-[#78716c]"
                   >
                     Loading repeat purchase history...
                   </td>
@@ -291,7 +291,7 @@ export default function InflationPage() {
                 <tr>
                   <td
                     colSpan={7}
-                    className="px-4 py-10 text-center font-mono text-xs text-zinc-500"
+                    className="px-4 py-10 text-center font-mono text-xs text-[#78716c]"
                   >
                     No repeat items (2+ purchases) match your filter.
                   </td>
@@ -311,33 +311,33 @@ export default function InflationPage() {
                         onClick={() =>
                           setExpandedItem(isOpen ? null : item.canonical_name)
                         }
-                        className="cursor-pointer hover:bg-[#121622]"
+                        className="cursor-pointer hover:bg-[#faf8f4]"
                       >
-                        <td className="px-3 py-3 text-zinc-500">
+                        <td className="px-3 py-3 text-[#78716c]">
                           {isOpen ? (
-                            <ChevronDown className="h-4 w-4 text-white" />
+                            <ChevronDown className="h-4 w-4 text-[#181615]" />
                           ) : (
                             <ChevronRight className="h-4 w-4" />
                           )}
                         </td>
-                        <td className="px-4 py-3 font-medium capitalize text-white">
+                        <td className="px-4 py-3 font-medium capitalize text-[#181615]">
                           {item.canonical_name}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono text-xs text-zinc-300 tabular-nums">
+                        <td className="px-4 py-3 text-right font-mono text-xs text-[#181615] tabular-nums">
                           {item.purchase_count}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono text-xs text-zinc-400 tabular-nums">
+                        <td className="px-4 py-3 text-right font-mono text-xs text-[#78716c] tabular-nums">
                           {formatINR(item.first_unit_price)}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-white tabular-nums">
+                        <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-[#181615] tabular-nums">
                           {formatINR(item.latest_unit_price)}
                         </td>
                         <td className="px-4 py-3 text-right">
                           <span
                             className={`inline-flex items-center border px-2 py-0.5 font-mono text-xs font-medium tabular-nums ${
                               isInflation
-                                ? "border-rose-500/40 bg-rose-500/10 text-rose-400"
-                                : "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
+                                ? "border-[#C2410C]/40 bg-[#C2410C]/10 text-[#C2410C]"
+                                : "border-[#047857]/35 bg-[#047857]/10 text-[#047857]"
                             }`}
                           >
                             {item.pct_change > 0 ? "+" : ""}
@@ -351,8 +351,8 @@ export default function InflationPage() {
 
                       <AnimatePresence initial={false}>
                         {isOpen && (
-                          <tr className="bg-[#080a0f]">
-                            <td colSpan={7} className="border-t border-[#1e2230] p-4">
+                          <tr className="bg-[#faf8f4]">
+                            <td colSpan={7} className="border-t border-[#e4ddd0] p-4">
                               <motion.div
                                 initial={{ opacity: 0, y: -6 }}
                                 animate={{ opacity: 1, y: 0 }}
@@ -360,12 +360,12 @@ export default function InflationPage() {
                                 transition={{ duration: 0.16 }}
                                 className="grid grid-cols-1 gap-4 lg:grid-cols-3"
                               >
-                                <div className="border border-[#1e2230] bg-[#0c0e14] p-3 lg:col-span-2">
+                                <div className="border border-[#e4ddd0] bg-white p-3 lg:col-span-2">
                                   <div className="mb-2 flex items-center justify-between">
-                                    <p className="font-mono text-[11px] font-semibold uppercase tracking-widest text-zinc-300">
+                                    <p className="font-mono text-[11px] font-semibold uppercase tracking-widest text-[#181615]">
                                       Unit Price Trajectory ({item.canonical_name})
                                     </p>
-                                    <span className="font-mono text-[10px] text-zinc-500">
+                                    <span className="font-mono text-[10px] text-[#78716c]">
                                       Baseline = {formatINR(item.first_unit_price)}
                                     </span>
                                   </div>
@@ -382,29 +382,29 @@ export default function InflationPage() {
                                       >
                                         <CartesianGrid
                                           strokeDasharray="2 2"
-                                          stroke="#1e2230"
+                                          stroke="#e4ddd0"
                                           vertical={false}
                                         />
                                         <ReferenceLine
                                           y={item.first_unit_price}
-                                          stroke="#475569"
+                                          stroke="#b8ae9c"
                                           strokeDasharray="4 4"
                                         />
                                         <XAxis
                                           dataKey="label"
                                           tick={{
                                             fontSize: 10,
-                                            fill: "#94a3b8",
+                                            fill: "#78716c",
                                             fontFamily: "monospace",
                                           }}
-                                          axisLine={{ stroke: "#262c3d" }}
+                                          axisLine={{ stroke: "#e4ddd0" }}
                                           tickLine={false}
                                         />
                                         <YAxis
                                           domain={["auto", "auto"]}
                                           tick={{
                                             fontSize: 11,
-                                            fill: "#94a3b8",
+                                            fill: "#78716c",
                                             fontFamily: "monospace",
                                           }}
                                           axisLine={false}
@@ -413,12 +413,12 @@ export default function InflationPage() {
                                         />
                                         <Tooltip
                                           contentStyle={{
-                                            backgroundColor: "#080a0f",
-                                            border: "1px solid #343b52",
+                                            backgroundColor: "#ffffff",
+                                            border: "1px solid #181615",
                                             borderRadius: "0px",
                                             fontSize: "12px",
                                             fontFamily: "monospace",
-                                            color: "#f4f4f5",
+                                            color: "#181615",
                                           }}
                                           formatter={(value) =>
                                             formatINR(Number(value ?? 0))
@@ -428,7 +428,7 @@ export default function InflationPage() {
                                           type="linear"
                                           dataKey="unit_price"
                                           name="Unit Price"
-                                          stroke="#f4f4f5"
+                                          stroke="#181615"
                                           strokeWidth={2}
                                           dot={(dotProps) => {
                                             const point = dotProps.payload as {
@@ -436,7 +436,7 @@ export default function InflationPage() {
                                             };
                                             const fill =
                                               PLATFORM_META[point.platform]
-                                                ?.hex ?? "#f4f4f5";
+                                                ?.hex ?? "#181615";
                                             return (
                                               <rect
                                                 key={dotProps.index}
@@ -445,7 +445,7 @@ export default function InflationPage() {
                                                 width={8}
                                                 height={8}
                                                 fill={fill}
-                                                stroke="#080a0f"
+                                                stroke="#ffffff"
                                                 strokeWidth={1.5}
                                               />
                                             );
@@ -457,25 +457,25 @@ export default function InflationPage() {
                                   </div>
                                 </div>
 
-                                <div className="border border-[#1e2230] bg-[#0c0e14]">
-                                  <div className="border-b border-[#1e2230] bg-[#121622] px-3 py-2 font-mono text-[11px] font-semibold uppercase tracking-widest text-white">
+                                <div className="border border-[#e4ddd0] bg-white">
+                                  <div className="border-b border-[#e4ddd0] bg-[#181615] px-3 py-2 font-mono text-[11px] font-semibold uppercase tracking-widest text-white">
                                     Purchase Ledger
                                   </div>
-                                  <div className="divide-y divide-[#1e2230]">
+                                  <div className="divide-y divide-[#e4ddd0]">
                                     {item.history.map((point, idx) => (
                                       <div
                                         key={`${point.date}-${point.platform}-${idx}`}
                                         className="flex items-center justify-between px-3 py-2.5 text-xs"
                                       >
                                         <div className="flex items-center gap-2">
-                                          <span className="font-mono text-zinc-400 tabular-nums">
+                                          <span className="font-mono text-[#78716c] tabular-nums">
                                             {formatShortDate(point.date)}
                                           </span>
                                           <PlatformBadge
                                             platform={point.platform}
                                           />
                                         </div>
-                                        <span className="font-mono font-semibold text-white tabular-nums">
+                                        <span className="font-mono font-semibold text-[#181615] tabular-nums">
                                           {formatINR(point.unit_price)}
                                         </span>
                                       </div>

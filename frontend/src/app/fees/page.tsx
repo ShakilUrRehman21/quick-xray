@@ -188,18 +188,18 @@ export default function FeesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#1e2230] pb-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#e4ddd0] pb-4">
         <div>
-          <p className="font-mono text-[11px] uppercase tracking-widest text-rose-400">
+          <p className="font-mono text-[11px] uppercase tracking-widest text-[#C2410C]">
             Fee Decomposition
           </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-white sm:text-3xl">
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#181615] sm:text-3xl">
             Hidden Fee X-Ray
           </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center border border-[#262c3d] bg-[#080a0f] p-0.5">
+          <div className="flex items-center border border-[#e4ddd0] bg-[#f2ede4] p-0.5">
             {(
               [
                 ["stacked", "Fee Type"],
@@ -214,8 +214,8 @@ export default function FeesPage() {
                   onClick={() => setChartMode(mode)}
                   className={`relative px-2.5 py-1 font-mono text-xs uppercase tracking-wider transition-colors ${
                     active
-                      ? "font-semibold text-zinc-950"
-                      : "text-zinc-400 hover:text-white"
+                      ? "font-semibold text-white"
+                      : "text-[#78716c] hover:text-[#181615]"
                   }`}
                 >
                   {active && (
@@ -226,7 +226,7 @@ export default function FeesPage() {
                         stiffness: 500,
                         damping: 36,
                       }}
-                      className="absolute inset-0 bg-zinc-100"
+                      className="absolute inset-0 bg-[#047857]"
                     />
                   )}
                   <span className="relative z-10">{label}</span>
@@ -236,7 +236,7 @@ export default function FeesPage() {
           </div>
 
           {chartMode === "stacked" && (
-            <div className="flex items-center border border-[#262c3d] bg-[#080a0f] p-0.5">
+            <div className="flex items-center border border-[#e4ddd0] bg-[#f2ede4] p-0.5">
               {(["all", "blinkit", "zepto", "swiggy"] as const).map((plat) => {
                 const active = selectedPlatform === plat;
                 return (
@@ -246,8 +246,8 @@ export default function FeesPage() {
                     onClick={() => setSelectedPlatform(plat)}
                     className={`relative px-2.5 py-1 font-mono text-xs uppercase tracking-wider transition-colors ${
                       active
-                        ? "font-semibold text-zinc-950"
-                        : "text-zinc-400 hover:text-white"
+                        ? "font-semibold text-white"
+                        : "text-[#78716c] hover:text-[#181615]"
                     }`}
                   >
                     {active && (
@@ -258,7 +258,7 @@ export default function FeesPage() {
                           stiffness: 500,
                           damping: 36,
                         }}
-                        className="absolute inset-0 bg-zinc-100"
+                        className="absolute inset-0 bg-[#047857]"
                       />
                     )}
                     <span className="relative z-10">{plat}</span>
@@ -271,23 +271,23 @@ export default function FeesPage() {
       </div>
 
       {error && (
-        <div className="border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-300">
+        <div className="border border-[#C2410C]/40 bg-[#C2410C]/10 px-4 py-3 text-sm text-[#C2410C]">
           {error}
         </div>
       )}
 
       {/* 4-Column 3D Perspective Fee Strip */}
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <PerspectiveCard spotlightColor="rgba(255, 255, 255, 0.1)">
+        <PerspectiveCard spotlightColor="rgba(24, 22, 21, 0.06)">
           <div className="p-4">
-            <p className="font-mono text-[11px] uppercase tracking-widest text-zinc-400">
+            <p className="font-mono text-[11px] uppercase tracking-widest text-[#78716c]">
               Handling Fees
             </p>
             <div className="mt-1.5 flex items-baseline justify-between">
-              <span className="font-mono text-2xl font-semibold text-white tabular-nums">
+              <span className="font-mono text-2xl font-semibold text-[#181615] tabular-nums">
                 <AnimatedNumber value={feeTotals.handling} formatter={formatINR} />
               </span>
-              <span className="font-mono text-xs text-zinc-400 tabular-nums">
+              <span className="font-mono text-xs text-[#78716c] tabular-nums">
                 {totalCombinedFees > 0
                   ? `${((feeTotals.handling / totalCombinedFees) * 100).toFixed(1)}%`
                   : "0.0%"}
@@ -296,16 +296,16 @@ export default function FeesPage() {
           </div>
         </PerspectiveCard>
 
-        <PerspectiveCard spotlightColor="rgba(251, 191, 36, 0.14)">
+        <PerspectiveCard spotlightColor="rgba(180, 83, 9, 0.09)">
           <div className="p-4">
-            <p className="font-mono text-[11px] uppercase tracking-widest text-zinc-400">
+            <p className="font-mono text-[11px] uppercase tracking-widest text-[#78716c]">
               Delivery Fees
             </p>
             <div className="mt-1.5 flex items-baseline justify-between">
-              <span className="font-mono text-2xl font-semibold text-amber-400 tabular-nums">
+              <span className="font-mono text-2xl font-semibold text-[#B45309] tabular-nums">
                 <AnimatedNumber value={feeTotals.delivery} formatter={formatINR} />
               </span>
-              <span className="font-mono text-xs text-zinc-400 tabular-nums">
+              <span className="font-mono text-xs text-[#78716c] tabular-nums">
                 {totalCombinedFees > 0
                   ? `${((feeTotals.delivery / totalCombinedFees) * 100).toFixed(1)}%`
                   : "0.0%"}
@@ -314,16 +314,16 @@ export default function FeesPage() {
           </div>
         </PerspectiveCard>
 
-        <PerspectiveCard spotlightColor="rgba(244, 63, 94, 0.16)">
+        <PerspectiveCard spotlightColor="rgba(194, 65, 12, 0.1)">
           <div className="p-4">
-            <p className="font-mono text-[11px] uppercase tracking-widest text-zinc-400">
+            <p className="font-mono text-[11px] uppercase tracking-widest text-[#78716c]">
               Surge &amp; Small-Cart
             </p>
             <div className="mt-1.5 flex items-baseline justify-between">
-              <span className="font-mono text-2xl font-semibold text-rose-400 tabular-nums">
+              <span className="font-mono text-2xl font-semibold text-[#C2410C] tabular-nums">
                 <AnimatedNumber value={feeTotals.surge} formatter={formatINR} />
               </span>
-              <span className="font-mono text-xs text-zinc-400 tabular-nums">
+              <span className="font-mono text-xs text-[#78716c] tabular-nums">
                 {totalCombinedFees > 0
                   ? `${((feeTotals.surge / totalCombinedFees) * 100).toFixed(1)}%`
                   : "0.0%"}
@@ -332,16 +332,16 @@ export default function FeesPage() {
           </div>
         </PerspectiveCard>
 
-        <PerspectiveCard spotlightColor="rgba(16, 185, 129, 0.14)">
+        <PerspectiveCard spotlightColor="rgba(4, 120, 87, 0.1)">
           <div className="p-4">
-            <p className="font-mono text-[11px] uppercase tracking-widest text-zinc-400">
+            <p className="font-mono text-[11px] uppercase tracking-widest text-[#78716c]">
               Discounts Saved
             </p>
             <div className="mt-1.5 flex items-baseline justify-between">
-              <span className="font-mono text-2xl font-semibold text-emerald-400 tabular-nums">
+              <span className="font-mono text-2xl font-semibold text-[#047857] tabular-nums">
                 <AnimatedNumber value={feeTotals.discount} formatter={formatINR} />
               </span>
-              <span className="font-mono text-[11px] uppercase text-zinc-500">
+              <span className="font-mono text-[11px] uppercase text-[#78716c]">
                 offset
               </span>
             </div>
@@ -351,14 +351,14 @@ export default function FeesPage() {
 
       {/* Interactive Chart + What-If Simulator */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <section className="border border-[#1e2230] bg-[#0c0e14] xl:col-span-8">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1e2230] px-4 py-3">
-            <h2 className="font-mono text-xs font-semibold uppercase tracking-widest text-zinc-200">
+        <section className="border border-[#e4ddd0] bg-white xl:col-span-8">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e4ddd0] px-4 py-3">
+            <h2 className="font-mono text-xs font-semibold uppercase tracking-widest text-[#181615]">
               {chartMode === "stacked"
                 ? `Monthly Surcharge Breakdown (${selectedPlatform})`
                 : "Monthly Hidden Fees by Platform"}
             </h2>
-            <span className="font-mono text-[11px] text-zinc-500">
+            <span className="font-mono text-[11px] text-[#78716c]">
               {chartMode === "stacked"
                 ? "Handling + Delivery + Surge stacked by month"
                 : "Blinkit vs Zepto vs Swiggy total hidden fees"}
@@ -367,11 +367,11 @@ export default function FeesPage() {
 
           <div className="h-[340px] w-full p-4">
             {loading ? (
-              <div className="flex h-full items-center justify-center font-mono text-xs text-zinc-500">
+              <div className="flex h-full items-center justify-center font-mono text-xs text-[#78716c]">
                 Loading fee chart...
               </div>
             ) : stackedChartData.length === 0 ? (
-              <div className="flex h-full items-center justify-center font-mono text-xs text-zinc-500">
+              <div className="flex h-full items-center justify-center font-mono text-xs text-[#78716c]">
                 No monthly fee data available for this selection.
               </div>
             ) : chartMode === "stacked" ? (
@@ -382,30 +382,30 @@ export default function FeesPage() {
                 >
                   <CartesianGrid
                     strokeDasharray="2 2"
-                    stroke="#1e2230"
+                    stroke="#e4ddd0"
                     vertical={false}
                   />
                   <XAxis
                     dataKey="label"
-                    tick={{ fontSize: 11, fill: "#94a3b8", fontFamily: "monospace" }}
-                    axisLine={{ stroke: "#262c3d" }}
+                    tick={{ fontSize: 11, fill: "#78716c", fontFamily: "monospace" }}
+                    axisLine={{ stroke: "#e4ddd0" }}
                     tickLine={false}
                   />
                   <YAxis
-                    tick={{ fontSize: 11, fill: "#94a3b8", fontFamily: "monospace" }}
+                    tick={{ fontSize: 11, fill: "#78716c", fontFamily: "monospace" }}
                     axisLine={false}
                     tickLine={false}
                     tickFormatter={(val: number) => `₹${val}`}
                   />
                   <Tooltip
-                    cursor={{ fill: "rgba(255,255,255,0.04)" }}
+                    cursor={{ fill: "#f2ede4" }}
                     contentStyle={{
-                      backgroundColor: "#080a0f",
-                      border: "1px solid #343b52",
+                      backgroundColor: "#ffffff",
+                      border: "1px solid #181615",
                       borderRadius: "0px",
                       fontSize: "12px",
                       fontFamily: "monospace",
-                      color: "#f4f4f5",
+                      color: "#181615",
                     }}
                     formatter={(value) => formatINR(Number(value ?? 0))}
                   />
@@ -416,21 +416,21 @@ export default function FeesPage() {
                     dataKey="handling_fee"
                     name="Handling Fee"
                     stackId="fees"
-                    fill="#e4e4e7"
+                    fill="#181615"
                     radius={[0, 0, 0, 0]}
                   />
                   <Bar
                     dataKey="delivery_fee"
                     name="Delivery Fee"
                     stackId="fees"
-                    fill="#f59e0b"
+                    fill="#B45309"
                     radius={[0, 0, 0, 0]}
                   />
                   <Bar
                     dataKey="surge_fee"
                     name="Surge Fee"
                     stackId="fees"
-                    fill="#f43f5e"
+                    fill="#C2410C"
                     radius={[0, 0, 0, 0]}
                   />
                 </BarChart>
@@ -443,30 +443,30 @@ export default function FeesPage() {
                 >
                   <CartesianGrid
                     strokeDasharray="2 2"
-                    stroke="#1e2230"
+                    stroke="#e4ddd0"
                     vertical={false}
                   />
                   <XAxis
                     dataKey="label"
-                    tick={{ fontSize: 11, fill: "#94a3b8", fontFamily: "monospace" }}
-                    axisLine={{ stroke: "#262c3d" }}
+                    tick={{ fontSize: 11, fill: "#78716c", fontFamily: "monospace" }}
+                    axisLine={{ stroke: "#e4ddd0" }}
                     tickLine={false}
                   />
                   <YAxis
-                    tick={{ fontSize: 11, fill: "#94a3b8", fontFamily: "monospace" }}
+                    tick={{ fontSize: 11, fill: "#78716c", fontFamily: "monospace" }}
                     axisLine={false}
                     tickLine={false}
                     tickFormatter={(val: number) => `₹${val}`}
                   />
                   <Tooltip
-                    cursor={{ fill: "rgba(255,255,255,0.04)" }}
+                    cursor={{ fill: "#f2ede4" }}
                     contentStyle={{
-                      backgroundColor: "#080a0f",
-                      border: "1px solid #343b52",
+                      backgroundColor: "#ffffff",
+                      border: "1px solid #181615",
                       borderRadius: "0px",
                       fontSize: "12px",
                       fontFamily: "monospace",
-                      color: "#f4f4f5",
+                      color: "#181615",
                     }}
                     formatter={(value) => formatINR(Number(value ?? 0))}
                   />
@@ -498,28 +498,28 @@ export default function FeesPage() {
         </section>
 
         {/* Interactive Surcharge Switcher Simulator */}
-        <section className="flex flex-col justify-between border border-[#1e2230] bg-[#0c0e14] p-5 xl:col-span-4">
+        <section className="flex flex-col justify-between border border-[#e4ddd0] bg-white p-5 xl:col-span-4">
           <div>
-            <p className="font-mono text-[11px] uppercase tracking-widest text-[#FACC15]">
+            <p className="font-mono text-[11px] uppercase tracking-widest text-[#047857]">
               Interactive Simulator
             </p>
-            <h2 className="mt-1 text-lg font-semibold text-white">
+            <h2 className="mt-1 text-lg font-semibold text-[#181615]">
               Fee Reallocation Model
             </h2>
-            <p className="mt-1.5 text-xs text-zinc-400">
+            <p className="mt-1.5 text-xs text-[#78716c]">
               Simulate shifting orders from higher-surcharge apps to your lowest-fee platform.
             </p>
           </div>
 
           {simulator ? (
             <div className="my-6 space-y-5">
-              <div className="border border-[#1e2230] bg-[#080a0f] p-4">
-                <p className="font-mono text-[10px] uppercase tracking-widest text-zinc-500">
+              <div className="border border-[#e4ddd0] bg-[#faf8f4] p-4">
+                <p className="font-mono text-[10px] uppercase tracking-widest text-[#78716c]">
                   Lowest Avg Fee App
                 </p>
                 <div className="mt-2 flex items-center justify-between">
                   <PlatformBadge platform={simulator.cheapestPlatform} />
-                  <span className="font-mono text-sm font-semibold text-white tabular-nums">
+                  <span className="font-mono text-sm font-semibold text-[#181615] tabular-nums">
                     {formatINR(simulator.cheapestAvg)} / order
                   </span>
                 </div>
@@ -527,8 +527,8 @@ export default function FeesPage() {
 
               <div>
                 <div className="flex justify-between font-mono text-xs">
-                  <span className="text-zinc-400">Order Shift Share</span>
-                  <span className="font-semibold text-[#FACC15] tabular-nums">
+                  <span className="text-[#78716c]">Order Shift Share</span>
+                  <span className="font-semibold text-[#047857] tabular-nums">
                     {shiftPct}%
                   </span>
                 </div>
@@ -540,35 +540,35 @@ export default function FeesPage() {
                   value={shiftPct}
                   onChange={(e) => setShiftPct(Number(e.target.value))}
                   aria-label="Order shift percentage"
-                  className="mt-2 w-full accent-[#FACC15]"
+                  className="mt-2 w-full accent-[#047857]"
                 />
               </div>
 
-              <div className="border border-emerald-500/40 bg-emerald-500/10 p-4">
-                <p className="font-mono text-[10px] uppercase tracking-widest text-emerald-300">
+              <div className="border border-[#047857]/35 bg-[#047857]/10 p-4">
+                <p className="font-mono text-[10px] uppercase tracking-widest text-[#047857]">
                   Projected Fee Savings
                 </p>
-                <p className="mt-1 font-mono text-2xl font-semibold text-emerald-400 tabular-nums">
+                <p className="mt-1 font-mono text-2xl font-semibold text-[#047857] tabular-nums">
                   <AnimatedNumber value={simulator.savings} formatter={formatINR} />
                 </p>
               </div>
             </div>
           ) : (
-            <div className="my-10 border border-[#1e2230] bg-[#080a0f] p-4 font-mono text-xs text-zinc-500">
+            <div className="my-10 border border-[#e4ddd0] bg-[#faf8f4] p-4 font-mono text-xs text-[#78716c]">
               Upload orders across at least 2 platforms to simulate surcharge reallocation.
             </div>
           )}
 
-          <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+          <p className="font-mono text-[10px] uppercase tracking-wider text-[#78716c]">
             Computed from observed DuckDB order averages
           </p>
         </section>
       </div>
 
       {/* Platform Comparison Matrix */}
-      <section className="border border-[#1e2230] bg-[#0c0e14]">
-        <div className="border-b border-[#1e2230] px-4 py-3">
-          <h2 className="font-mono text-xs font-semibold uppercase tracking-widest text-zinc-200">
+      <section className="border border-[#e4ddd0] bg-white">
+        <div className="border-b border-[#e4ddd0] px-4 py-3">
+          <h2 className="font-mono text-xs font-semibold uppercase tracking-widest text-[#181615]">
             Platform Average Hidden Fee Matrix
           </h2>
         </div>
@@ -576,7 +576,7 @@ export default function FeesPage() {
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-sm">
             <thead>
-              <tr className="border-b border-[#1e2230] bg-[#080a0f] font-mono text-[11px] uppercase tracking-wider text-zinc-500">
+              <tr className="border-b border-[#e4ddd0] bg-[#f2ede4] font-mono text-[11px] uppercase tracking-wider text-[#78716c]">
                 <th className="px-4 py-2.5 font-medium">Platform</th>
                 <th className="px-4 py-2.5 font-medium text-right">Orders</th>
                 <th className="px-4 py-2.5 font-medium text-right">Avg Handling</th>
@@ -589,39 +589,39 @@ export default function FeesPage() {
                 <th className="px-4 py-2.5 font-medium text-right">Total Hidden</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#1e2230]">
+            <tbody className="divide-y divide-[#e4ddd0]">
               {platformComparison.map((row) => (
-                <tr key={row.platform} className="hover:bg-[#121622]">
+                <tr key={row.platform} className="hover:bg-[#faf8f4]">
                   <td className="px-4 py-3">
                     <PlatformBadge platform={row.platform} />
                   </td>
-                  <td className="px-4 py-3 text-right font-mono text-xs text-zinc-300 tabular-nums">
+                  <td className="px-4 py-3 text-right font-mono text-xs text-[#181615] tabular-nums">
                     {row.orders}
                   </td>
-                  <td className="px-4 py-3 text-right font-mono text-xs text-zinc-300 tabular-nums">
+                  <td className="px-4 py-3 text-right font-mono text-xs text-[#181615] tabular-nums">
                     {formatINR(row.avgHandling)}
                   </td>
-                  <td className="px-4 py-3 text-right font-mono text-xs text-amber-400 tabular-nums">
+                  <td className="px-4 py-3 text-right font-mono text-xs text-[#B45309] tabular-nums">
                     {formatINR(row.avgDelivery)}
                   </td>
-                  <td className="px-4 py-3 text-right font-mono text-xs text-rose-400 tabular-nums">
+                  <td className="px-4 py-3 text-right font-mono text-xs text-[#C2410C] tabular-nums">
                     {formatINR(row.avgSurge)}
                   </td>
-                  <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-rose-400 tabular-nums">
+                  <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-[#C2410C] tabular-nums">
                     <div className="inline-flex flex-col items-end">
                       <span>{formatINR(row.avgHidden)}</span>
-                      <span className="mt-1 block h-1 w-16 bg-[#1a1f2e]">
+                      <span className="mt-1 block h-1 w-16 bg-[#f2ede4]">
                         <span
-                          className="block h-full bg-rose-500"
+                          className="block h-full bg-[#C2410C]"
                           style={{ width: `${row.barWidth}%` }}
                         />
                       </span>
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-right font-mono text-xs text-zinc-300 tabular-nums">
+                  <td className="px-4 py-3 text-right font-mono text-xs text-[#78716c] tabular-nums">
                     {row.feeDrainPct.toFixed(1)}%
                   </td>
-                  <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-white tabular-nums">
+                  <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-[#181615] tabular-nums">
                     {formatINR(row.totalHidden)}
                   </td>
                 </tr>

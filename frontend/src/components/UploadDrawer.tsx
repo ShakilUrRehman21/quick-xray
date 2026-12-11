@@ -95,7 +95,7 @@ export function UploadDrawer() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setUploadOpen(false)}
-            className="fixed inset-0 bg-black/70 backdrop-blur-xs"
+            className="fixed inset-0 bg-[#181615]/40 backdrop-blur-xs"
           />
 
           <motion.aside
@@ -104,14 +104,14 @@ export function UploadDrawer() {
             exit={{ x: "100%" }}
             transition={{ type: "spring", stiffness: 420, damping: 38 }}
             aria-label="Invoice PDF Ingestion Drawer"
-            className="relative z-10 flex h-full w-full max-w-lg flex-col border-l border-[#2e354a] bg-[#0c0e14] text-zinc-100"
+            className="relative z-10 flex h-full w-full max-w-lg flex-col border-l border-[#e4ddd0] bg-[#faf8f4] text-[#181615]"
           >
-            <div className="flex items-center justify-between border-b border-[#1e2230] bg-[#080a0f] px-5 py-4">
+            <div className="flex items-center justify-between border-b border-[#e4ddd0] bg-white px-5 py-4">
               <div>
-                <p className="font-mono text-[10px] uppercase tracking-widest text-zinc-500">
+                <p className="font-mono text-[10px] uppercase tracking-widest text-[#78716c]">
                   Ingestion Pipeline
                 </p>
-                <h2 className="mt-0.5 font-mono text-sm font-semibold uppercase tracking-wider text-white">
+                <h2 className="mt-0.5 font-mono text-sm font-semibold uppercase tracking-wider text-[#181615]">
                   Upload Invoice PDFs
                 </h2>
               </div>
@@ -119,7 +119,7 @@ export function UploadDrawer() {
                 type="button"
                 onClick={() => setUploadOpen(false)}
                 aria-label="Close upload drawer"
-                className="border border-[#262c3d] p-1.5 text-zinc-400 hover:border-zinc-100 hover:text-white"
+                className="border border-[#e4ddd0] bg-[#faf8f4] p-1.5 text-[#78716c] hover:border-[#181615] hover:text-[#181615]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -147,15 +147,15 @@ export function UploadDrawer() {
                 }}
                 className={`flex cursor-pointer flex-col items-center justify-center border-2 border-dashed px-6 py-10 text-center transition-colors ${
                   isDragging
-                    ? "border-[#FACC15] bg-[#FACC15]/5"
-                    : "border-[#2e354a] bg-[#080a0f] hover:border-zinc-400"
+                    ? "border-[#047857] bg-[#047857]/5"
+                    : "border-[#d6cfc2] bg-white hover:border-[#047857]"
                 }`}
               >
-                <FileUp className="h-6 w-6 text-[#FACC15]" strokeWidth={1.5} />
-                <p className="mt-3 text-sm font-medium text-white">
+                <FileUp className="h-6 w-6 text-[#047857]" strokeWidth={1.5} />
+                <p className="mt-3 text-sm font-medium text-[#181615]">
                   Drop Blinkit, Zepto, or Swiggy PDFs here
                 </p>
-                <p className="mt-1 font-mono text-xs text-zinc-400">
+                <p className="mt-1 font-mono text-xs text-[#78716c]">
                   Supports digital tables and scanned PDFs via RapidOCR
                 </p>
                 <input
@@ -171,8 +171,8 @@ export function UploadDrawer() {
                 />
               </div>
 
-              <div className="border border-[#1e2230] bg-[#080a0f] p-3.5 font-mono text-[11px] text-zinc-400 space-y-1">
-                <p className="font-semibold uppercase tracking-wider text-zinc-200">
+              <div className="border border-[#e4ddd0] bg-white p-3.5 font-mono text-[11px] text-[#78716c] space-y-1">
+                <p className="font-semibold uppercase tracking-wider text-[#181615]">
                   Pipeline Checks
                 </p>
                 <p>1. SHA-256 hash rejects duplicate invoices (HTTP 409)</p>
@@ -181,50 +181,50 @@ export function UploadDrawer() {
               </div>
 
               {queue.length > 0 && (
-                <div className="border border-[#1e2230] bg-[#080a0f]">
-                  <div className="flex items-center justify-between border-b border-[#1e2230] px-3.5 py-2">
-                    <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-300">
+                <div className="border border-[#e4ddd0] bg-white">
+                  <div className="flex items-center justify-between border-b border-[#e4ddd0] bg-[#f2ede4] px-3.5 py-2">
+                    <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#181615]">
                       Session Log ({queue.length})
                     </span>
                     <button
                       type="button"
                       onClick={() => setQueue([])}
-                      className="font-mono text-[11px] uppercase tracking-wider text-zinc-500 hover:text-white"
+                      className="font-mono text-[11px] uppercase tracking-wider text-[#78716c] hover:text-[#181615]"
                     >
                       Clear Log
                     </button>
                   </div>
-                  <div className="divide-y divide-[#1e2230]">
+                  <div className="divide-y divide-[#e4ddd0]">
                     {queue.map((item) => (
                       <div key={item.id} className="px-3.5 py-2.5 text-xs">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="truncate font-mono font-medium text-zinc-100">
+                          <span className="truncate font-mono font-medium text-[#181615]">
                             {item.filename}
                           </span>
                           {item.state === "uploading" && (
-                            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-zinc-400" />
+                            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#78716c]" />
                           )}
                           {item.state === "parsed" && (
-                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#047857]" />
                           )}
                           {item.state === "duplicate" && (
-                            <CopyX className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                            <CopyX className="h-3.5 w-3.5 shrink-0 text-[#B45309]" />
                           )}
                           {(item.state === "review" ||
                             item.state === "error") && (
-                            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#C2410C]" />
                           )}
                         </div>
                         <p
                           className={`mt-1 font-mono text-[11px] ${
                             item.state === "parsed"
-                              ? "text-emerald-400"
+                              ? "text-[#047857]"
                               : item.state === "duplicate"
-                              ? "text-amber-400"
+                              ? "text-[#B45309]"
                               : item.state === "review" ||
                                 item.state === "error"
-                              ? "text-rose-400"
-                              : "text-zinc-500"
+                              ? "text-[#C2410C]"
+                              : "text-[#78716c]"
                           }`}
                         >
                           {item.detail}
@@ -233,7 +233,7 @@ export function UploadDrawer() {
                           <Link
                             href="/review"
                             onClick={() => setUploadOpen(false)}
-                            className="mt-1.5 inline-block border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-rose-300 hover:bg-rose-500/20"
+                            className="mt-1.5 inline-block border border-[#C2410C]/40 bg-[#C2410C]/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#C2410C] hover:bg-[#C2410C]/20"
                           >
                             Open Review Queue
                           </Link>

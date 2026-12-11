@@ -62,7 +62,7 @@ export function CommandPalette() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setCommandOpen(false)}
-            className="fixed inset-0 bg-black/75 backdrop-blur-xs"
+            className="fixed inset-0 bg-[#181615]/45 backdrop-blur-xs"
           />
 
           <motion.div
@@ -72,37 +72,37 @@ export function CommandPalette() {
             transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
             role="dialog"
             aria-label="Command Palette"
-            className="relative z-10 w-full max-w-xl border border-[#343b52] bg-[#0c0e14] text-zinc-100 shadow-2xl"
+            className="relative z-10 w-full max-w-xl border border-[#181615] bg-white text-[#181615] shadow-2xl"
           >
-            <div className="flex items-center border-b border-[#1e2230] px-3.5 py-2.5">
-              <Search className="h-4 w-4 text-zinc-500" />
+            <div className="flex items-center border-b border-[#e4ddd0] px-3.5 py-2.5">
+              <Search className="h-4 w-4 text-[#78716c]" />
               <input
                 type="text"
                 autoFocus
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Jump to view, search order ID, or type item name..."
-                className="ml-2.5 w-full bg-transparent font-mono text-xs text-white placeholder:text-zinc-500 focus:outline-none"
+                className="ml-2.5 w-full bg-transparent font-mono text-xs text-[#181615] placeholder:text-[#78716c] focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => setCommandOpen(false)}
-                className="border border-[#262c3d] p-1 text-zinc-400 hover:text-white"
+                className="border border-[#e4ddd0] p-1 text-[#78716c] hover:text-[#181615]"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>
 
-            <div className="max-h-[60vh] overflow-y-auto divide-y divide-[#1e2230]">
+            <div className="max-h-[60vh] overflow-y-auto divide-y divide-[#e4ddd0]">
               <div className="p-2">
-                <p className="px-2 py-1 font-mono text-[10px] uppercase tracking-widest text-zinc-500">
+                <p className="px-2 py-1 font-mono text-[10px] uppercase tracking-widest text-[#78716c]">
                   Navigation &amp; Actions
                 </p>
                 <div className="mt-1 grid grid-cols-1 gap-1 sm:grid-cols-2">
                   <button
                     type="button"
                     onClick={() => navigate("/")}
-                    className="flex items-center justify-between px-2.5 py-2 text-left text-xs text-zinc-300 hover:bg-zinc-100 hover:text-zinc-950"
+                    className="flex items-center justify-between px-2.5 py-2 text-left text-xs text-[#181615] hover:bg-[#047857] hover:text-white"
                   >
                     <span className="inline-flex items-center gap-2 font-medium">
                       <LayoutGrid className="h-3.5 w-3.5" />
@@ -113,7 +113,7 @@ export function CommandPalette() {
                   <button
                     type="button"
                     onClick={() => navigate("/fees")}
-                    className="flex items-center justify-between px-2.5 py-2 text-left text-xs text-zinc-300 hover:bg-zinc-100 hover:text-zinc-950"
+                    className="flex items-center justify-between px-2.5 py-2 text-left text-xs text-[#181615] hover:bg-[#047857] hover:text-white"
                   >
                     <span className="inline-flex items-center gap-2 font-medium">
                       <BarChart3 className="h-3.5 w-3.5" />
@@ -124,7 +124,7 @@ export function CommandPalette() {
                   <button
                     type="button"
                     onClick={() => navigate("/inflation")}
-                    className="flex items-center justify-between px-2.5 py-2 text-left text-xs text-zinc-300 hover:bg-zinc-100 hover:text-zinc-950"
+                    className="flex items-center justify-between px-2.5 py-2 text-left text-xs text-[#181615] hover:bg-[#047857] hover:text-white"
                   >
                     <span className="inline-flex items-center gap-2 font-medium">
                       <TrendingUp className="h-3.5 w-3.5" />
@@ -135,7 +135,7 @@ export function CommandPalette() {
                   <button
                     type="button"
                     onClick={() => navigate("/review")}
-                    className="flex items-center justify-between px-2.5 py-2 text-left text-xs text-zinc-300 hover:bg-zinc-100 hover:text-zinc-950"
+                    className="flex items-center justify-between px-2.5 py-2 text-left text-xs text-[#181615] hover:bg-[#047857] hover:text-white"
                   >
                     <span className="inline-flex items-center gap-2 font-medium">
                       <AlertTriangle className="h-3.5 w-3.5" />
@@ -149,7 +149,7 @@ export function CommandPalette() {
                       setCommandOpen(false);
                       setUploadOpen(true);
                     }}
-                    className="flex items-center justify-between px-2.5 py-2 text-left text-xs text-zinc-300 hover:bg-zinc-100 hover:text-zinc-950"
+                    className="flex items-center justify-between px-2.5 py-2 text-left text-xs text-[#181615] hover:bg-[#047857] hover:text-white"
                   >
                     <span className="inline-flex items-center gap-2 font-medium">
                       <Upload className="h-3.5 w-3.5" />
@@ -163,7 +163,7 @@ export function CommandPalette() {
                       setCommandOpen(false);
                       void seedDemo();
                     }}
-                    className="flex items-center justify-between px-2.5 py-2 text-left text-xs text-zinc-300 hover:bg-zinc-100 hover:text-zinc-950"
+                    className="flex items-center justify-between px-2.5 py-2 text-left text-xs text-[#181615] hover:bg-[#047857] hover:text-white"
                   >
                     <span className="inline-flex items-center gap-2 font-medium">
                       <Database className="h-3.5 w-3.5" />
@@ -176,10 +176,10 @@ export function CommandPalette() {
 
               {matchingOrders.length > 0 && (
                 <div className="p-2">
-                  <p className="px-2 py-1 font-mono text-[10px] uppercase tracking-widest text-zinc-500">
+                  <p className="px-2 py-1 font-mono text-[10px] uppercase tracking-widest text-[#78716c]">
                     Matching Orders
                   </p>
-                  <div className="mt-1 divide-y divide-[#1e2230]">
+                  <div className="mt-1 divide-y divide-[#e4ddd0]">
                     {matchingOrders.map((order) => (
                       <button
                         key={order.order_id}
@@ -187,18 +187,18 @@ export function CommandPalette() {
                         onClick={() =>
                           navigate(order.needs_review ? "/review" : "/")
                         }
-                        className="flex w-full items-center justify-between px-2.5 py-2 text-left hover:bg-[#121622]"
+                        className="flex w-full items-center justify-between px-2.5 py-2 text-left hover:bg-[#f2ede4]"
                       >
                         <div className="flex items-center gap-2.5">
-                          <span className="font-mono text-xs font-semibold text-zinc-100">
+                          <span className="font-mono text-xs font-semibold text-[#181615]">
                             {order.order_id}
                           </span>
                           <PlatformBadge platform={order.platform} />
-                          <span className="hidden font-mono text-[11px] text-zinc-500 sm:inline">
+                          <span className="hidden font-mono text-[11px] text-[#78716c] sm:inline">
                             {order.line_items.length} items
                           </span>
                         </div>
-                        <span className="font-mono text-xs font-semibold text-zinc-100 tabular-nums">
+                        <span className="font-mono text-xs font-semibold text-[#181615] tabular-nums">
                           {formatINR(order.grand_total)}
                         </span>
                       </button>

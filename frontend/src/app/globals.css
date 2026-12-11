@@ -1,11 +1,11 @@
 @import "tailwindcss";
 
 :root {
-  --background: #06070a;
-  --foreground: #f4f4f5;
-  --surface: #0c0e14;
-  --surface-elevated: #12151f;
-  --border: #1e2230;
+  --background: #faf8f4;
+  --foreground: #181615;
+  --surface: #ffffff;
+  --surface-elevated: #f2ede4;
+  --border: #e4ddd0;
   --font-sans-stack: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   --font-mono-stack: "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
@@ -24,8 +24,8 @@
 body {
   background-color: var(--background);
   background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+    linear-gradient(to right, rgba(24, 22, 21, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(24, 22, 21, 0.04) 1px, transparent 1px);
   background-size: 40px 40px;
   color: var(--foreground);
   font-family: var(--font-sans-stack);
@@ -36,17 +36,16 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle architectural scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #06070a;
+  background: #faf8f4;
 }
 ::-webkit-scrollbar-thumb {
-  background: #272c3d;
+  background: #d6cfc2;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3f4760;
+  background: #b8ae9c;
 }

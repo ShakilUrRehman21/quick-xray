@@ -16,8 +16,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="h-full antialiased dark">
-      <body className="min-h-full bg-[#06070a] text-zinc-100">
+    <html lang="en" className="h-full antialiased">
+      <body className="min-h-full bg-[#faf8f4] text-[#181615]">
         <MotionShell>
           <LedgerProvider>
             <WorkspaceShell>{children}</WorkspaceShell>
