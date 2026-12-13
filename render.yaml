@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: quick-xray-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    plan: free
+    envVars:
+      - key: DB_PATH
+        value: /tmp/data.duckdb
+      - key: CORS_ORIGINS
+        value: http://localhost:3000
+    healthCheckPath: /health
