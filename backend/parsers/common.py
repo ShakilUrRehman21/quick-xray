@@ -2,13 +2,17 @@ from __future__ import annotations
 
 import os
 import re
+import statistics
+import uuid
 from datetime import datetime, timezone
+from typing import Literal
 
 import numpy as np
 import pdfplumber
 import pypdfium2 as pdfium
+from PIL import ImageOps
 
-from models import LineItem
+from models import LineItem, ParsedOrder
 from parsers.normalizer import normalize_item_name
 
 _OCR_ENGINE = None
@@ -24,7 +28,7 @@ def _get_ocr_engine():
 
 
 def extract_text_from_pdf(pdf_path: str) -> str:
-    """Extract text via pdfplumber, falling back to RapidOCR for image-only PDFs."""
+    """Extract text via pdfplumber, falling back to adaptive RapidOCR for image-only PDFs."""
     with pdfplumber.open(pdf_path) as pdf:
         text = "\n".join(page.extract_text() or "" for page in pdf.pages)
 
@@ -37,41 +41,50 @@ def extract_text_from_pdf(pdf_path: str) -> str:
     try:
         for page in doc:
             pil_image = page.render(scale=2.5).to_pil()
-            result, _ = engine(np.array(pil_image))
+            # Normalize contrast for low-contrast scans or mobile receipt screenshots
+            enhanced = ImageOps.autocontrast(pil_image.convert("L")).convert("RGB")
+            result, _ = engine(np.array(enhanced))
             if not result:
                 continue
 
-            # Group OCR boxes into horizontal lines by Y-center, then sort left-to-right
-            boxes: list[tuple[float, float, str]] = []
+            boxes: list[tuple[float, float, float, str]] = []
+            heights: list[float] = []
             for bbox, box_text, _ in result:
-                y_center = sum(pt[1] for pt in bbox) / 4.0
+                ys = [pt[1] for pt in bbox]
+                y_center = sum(ys) / 4.0
+                box_height = max(ys) - min(ys)
                 x_left = min(pt[0] for pt in bbox)
-                boxes.append((y_center, x_left, str(box_text)))
+                heights.append(box_height)
+                boxes.append((y_center, x_left, box_height, str(box_text)))
+
+            median_h = statistics.median(heights) if heights else 20.0
+            row_tolerance = max(6.0, median_h * 0.55)
 
             boxes.sort(key=lambda b: (b[0], b[1]))
-            lines: list[list[tuple[float, float, str]]] = []
+            lines: list[list[tuple[float, float, float, str]]] = []
             for box in boxes:
-                if not lines or abs(box[0] - lines[-1][0][0]) > 14.0:
+                if not lines or abs(box[0] - lines[-1][0][0]) > row_tolerance:
                     lines.append([box])
                 else:
                     lines[-1].append(box)
 
             for line_boxes in lines:
                 line_boxes.sort(key=lambda b: b[1])
-                page_texts.append(" ".join(b[2] for b in line_boxes))
+                page_texts.append(" ".join(b[3] for b in line_boxes))
     finally:
         doc.close()
 
     return "\n".join(page_texts)
 
+
 _MULTI_SPACE_RE = re.compile(r"\s+")
 
 _ORDER_ID_RE = re.compile(
-    r"(?:Order\s*(?:Id|ld)|Order\s*(?:Number|No\.?|#))\s*[:\-]?\s*([A-Za-z0-9\-]+)",
+    r"(?:Order\s*(?:Id|ld)|Order\s*(?:Number|No\.?|#))\s*[:\-]?\s*([A-Za-z0-9\-]{3,})",
     re.IGNORECASE,
 )
 _INVOICE_NO_RE = re.compile(
-    r"Invoice\s*(?:Number|No\.?)\s*[:\-]?\s*([A-Za-z0-9\-]+)",
+    r"Invoice\s*(?:Number|No\.?)\s*[:\-]?\s*([A-Za-z0-9\-]{3,})",
     re.IGNORECASE,
 )
 _DATE_RE = re.compile(
@@ -96,7 +109,9 @@ _DATE_FORMATS = (
     "%Y-%m-%d",
 )
 
-_AMOUNT_RE = re.compile(r"[-+]?(?:₹|INR|Rs\.?)?\s*([0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?)")
+_AMOUNT_RE = re.compile(
+    r"[-+]?(?:₹|INR|Rs\.?)?\s*([0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?)"
+)
 
 _PIPE_ITEM_RE = re.compile(
     r"^(?:\d+[\.\)]\s*)?(.+?)\s*\|\s*Qty\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*\|\s*(?:Unit|Price)\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*\|\s*([0-9]+(?:\.[0-9]+)?)$",
@@ -119,22 +134,24 @@ def parse_float(value: str | None, default: float = 0.0) -> float:
     return float(match.group(1).replace(",", ""))
 
 
-def parse_order_id(text: str, default_prefix: str) -> str:
+def parse_order_id(text: str, default_prefix: str) -> tuple[str, bool]:
     match = _ORDER_ID_RE.search(text) or _INVOICE_NO_RE.search(text)
-    return match.group(1).strip() if match else f"{default_prefix}-UNKNOWN"
+    if match:
+        return match.group(1).strip(), True
+    return f"{default_prefix}-REVIEW-{uuid.uuid4().hex[:6].upper()}", False
 
 
-def parse_order_date(text: str) -> datetime:
+def parse_order_date(text: str) -> tuple[datetime, bool]:
     match = _DATE_RE.search(text)
     if not match:
-        return datetime.now(timezone.utc)
+        return datetime.now(timezone.utc), False
     raw_date = _MULTI_SPACE_RE.sub(" ", match.group(1).strip())
     for fmt in _DATE_FORMATS:
         try:
-            return datetime.strptime(raw_date, fmt).replace(tzinfo=timezone.utc)
+            return datetime.strptime(raw_date, fmt).replace(tzinfo=timezone.utc), True
         except ValueError:
             continue
-    return datetime.now(timezone.utc)
+    return datetime.now(timezone.utc), False
 
 
 def classify_fee(label: str) -> str | None:
@@ -165,9 +182,9 @@ def extract_pdf_content(
     extracted_text = text
     tables: list[list[list[str | None]]] = []
     if pdf_path and os.path.exists(pdf_path):
+        if not extracted_text:
+            extracted_text = extract_text_from_pdf(pdf_path)
         with pdfplumber.open(pdf_path) as pdf:
-            if not extracted_text:
-                extracted_text = "\n".join(page.extract_text() or "" for page in pdf.pages)
             for page in pdf.pages:
                 tables.extend(page.extract_tables() or [])
     return extracted_text, tables
@@ -284,6 +301,21 @@ def parse_invoice_tables(
     return line_items, handling_fee, delivery_fee, surge_fee, tax, grand_total
 
 
+def _is_wrapped_gst_continuation(line: str) -> bool:
+    """Detect wrapped description/UPC fragments immediately following a GST row."""
+    lower = line.lower()
+    if lower.startswith("total") or lower.startswith("amount"):
+        return False
+    if re.match(r"^\d{1,5}$", line):
+        return True
+    if any(
+        tok in lower
+        for tok in ("hsn", "earbuds", "(box)", "(blue)", "(black)", "(white)")
+    ):
+        return True
+    return False
+
+
 def parse_invoice_text(
     text: str,
 ) -> tuple[
@@ -297,10 +329,12 @@ def parse_invoice_text(
     discount = 0.0
     subtotal: float | None = None
     grand_total: float | None = None
+    last_gst_item: LineItem | None = None
 
     for raw_line in text.splitlines():
         line = _MULTI_SPACE_RE.sub(" ", raw_line.strip())
         if not line:
+            last_gst_item = None
             continue
 
         gst_match = _GST_ROW_RE.match(line)
@@ -312,16 +346,24 @@ def parse_invoice_text(
             sgst_inr = float(gst_match.group(7))
             cess_inr = float(gst_match.group(8))
             tax += cgst_inr + sgst_inr + cess_inr
-            line_items.append(
-                LineItem(
-                    raw_name=raw_name,
-                    canonical_name=normalize_item_name(raw_name),
-                    quantity=qty,
-                    unit_price=round(taxable / qty, 2) if qty > 0 else taxable,
-                    total_price=round(taxable, 2),
-                )
+            item = LineItem(
+                raw_name=raw_name,
+                canonical_name=normalize_item_name(raw_name),
+                quantity=qty,
+                unit_price=round(taxable / qty, 2) if qty > 0 else taxable,
+                total_price=round(taxable, 2),
             )
+            line_items.append(item)
+            last_gst_item = item
             continue
+
+        if last_gst_item is not None and _is_wrapped_gst_continuation(line):
+            if not re.match(r"^\d{1,5}$", line):
+                combined_raw = f"{last_gst_item.raw_name} {line}".strip()
+                last_gst_item.raw_name = combined_raw
+                last_gst_item.canonical_name = normalize_item_name(combined_raw)
+            continue
+        last_gst_item = None
 
         pipe_match = _PIPE_ITEM_RE.match(line)
         if pipe_match:
@@ -409,4 +451,78 @@ def parse_invoice_text(
         discount,
         subtotal,
         grand_total,
+    )
+
+
+def build_parsed_order(
+    platform: Literal["blinkit", "zepto", "swiggy"],
+    default_prefix: str,
+    pdf_path: str,
+    text: str,
+) -> ParsedOrder:
+    extracted_text, tables = extract_pdf_content(pdf_path, text)
+    order_id, id_found = parse_order_id(extracted_text, default_prefix)
+    order_date, date_found = parse_order_date(extracted_text)
+
+    line_items: list[LineItem] = []
+    handling_fee = 0.0
+    delivery_fee = 0.0
+    surge_fee = 0.0
+    tax = 0.0
+    discount = 0.0
+    subtotal: float | None = None
+    grand_total: float | None = None
+
+    if tables:
+        parsed_table = parse_invoice_tables(tables)
+        if parsed_table is not None:
+            (
+                line_items,
+                handling_fee,
+                delivery_fee,
+                surge_fee,
+                tax,
+                grand_total,
+            ) = parsed_table
+
+    if not line_items:
+        (
+            line_items,
+            handling_fee,
+            delivery_fee,
+            surge_fee,
+            tax,
+            discount,
+            subtotal,
+            grand_total,
+        ) = parse_invoice_text(extracted_text)
+
+    if subtotal is None:
+        subtotal = round(sum(item.total_price for item in line_items), 2)
+
+    grand_total_found = grand_total is not None
+    if grand_total is None:
+        grand_total = round(
+            subtotal + handling_fee + delivery_fee + surge_fee + tax - discount,
+            2,
+        )
+
+    needs_review = not (
+        id_found and date_found and grand_total_found and bool(line_items)
+    )
+
+    return ParsedOrder(
+        order_id=order_id,
+        platform=platform,
+        order_date=order_date,
+        subtotal=round(subtotal, 2),
+        handling_fee=round(handling_fee, 2),
+        delivery_fee=round(delivery_fee, 2),
+        surge_fee=round(surge_fee, 2),
+        tax=round(tax, 2),
+        discount=round(discount, 2),
+        grand_total=round(grand_total, 2),
+        line_items=line_items,
+        needs_review=needs_review,
+        file_hash="",
     )
