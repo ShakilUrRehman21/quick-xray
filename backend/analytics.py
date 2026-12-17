@@ -6,6 +6,7 @@ from typing import Any
 import duckdb
 
 from db import get_connection
+from parsers.normalizer import extract_pack_unit
 
 
 def get_overview_stats(
@@ -80,6 +81,7 @@ def get_inflation_stats(
             """
             SELECT
                 li.canonical_name,
+                li.raw_name,
                 o.order_date,
                 o.platform,
                 li.unit_price
@@ -89,26 +91,49 @@ def get_inflation_stats(
                 SELECT canonical_name
                 FROM line_items
                 GROUP BY canonical_name
-                HAVING COUNT(*) >= 2
+                HAVING COUNT(DISTINCT order_id) >= 2
             )
             ORDER BY li.canonical_name ASC, o.order_date ASC, o.order_id ASC
             """
         ).fetchall()
 
-    grouped: dict[str, list[tuple[Any, str, float]]] = defaultdict(list)
-    for canonical_name, order_date, platform, unit_price in rows:
-        grouped[str(canonical_name)].append((order_date, str(platform), float(unit_price)))
+    grouped: dict[str, list[tuple[Any, str, float, str]]] = defaultdict(list)
+    for canonical_name, raw_name, order_date, platform, unit_price in rows:
+        grouped[str(canonical_name)].append(
+            (order_date, str(platform), float(unit_price), str(raw_name))
+        )
 
     results: list[dict[str, Any]] = []
     for canonical_name, entries in grouped.items():
         first_price = entries[0][2]
         latest_price = entries[-1][2]
+
+        parsed_units = [extract_pack_unit(e[3]) for e in entries]
+        base_units = {u[1] for u in parsed_units}
+        comparable_unit = (
+            next(iter(base_units))
+            if len(base_units) == 1 and "unit" not in base_units
+            else "unit"
+        )
+
+        if comparable_unit != "unit":
+            comparable_prices = [
+                e[2] / u[0] for e, u in zip(entries, parsed_units)
+            ]
+        else:
+            comparable_prices = [e[2] for e in entries]
+
+        first_comp = comparable_prices[0]
+        latest_comp = comparable_prices[-1]
         pct_change = (
-            round(((latest_price - first_price) / first_price) * 100.0, 2)
-            if first_price > 0
+            round(((latest_comp - first_comp) / first_comp) * 100.0, 2)
+            if first_comp > 0
             else 0.0
         )
-        cheapest_entry = min(entries, key=lambda e: e[2])
+
+        cheapest_idx = min(
+            range(len(entries)), key=lambda idx: comparable_prices[idx]
+        )
 
         results.append(
             {
@@ -117,7 +142,8 @@ def get_inflation_stats(
                 "first_unit_price": round(first_price, 2),
                 "latest_unit_price": round(latest_price, 2),
                 "pct_change": pct_change,
-                "cheapest_platform": cheapest_entry[1],
+                "comparable_unit": comparable_unit,
+                "cheapest_platform": entries[cheapest_idx][1],
                 "history": [
                     {
                         "date": entry[0].isoformat()

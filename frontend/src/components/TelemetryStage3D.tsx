@@ -391,7 +391,7 @@ export function TelemetryStage3D({
         <div className="flex items-center gap-2">
           <span className="h-2 w-2 bg-[#047857] animate-pulse" />
           <span className="font-mono text-[11px] font-semibold uppercase tracking-widest text-[#181615]">
-            3D Telemetry Stage
+            Spend &amp; Fees by App
           </span>
         </div>
 

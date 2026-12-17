@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { motion } from "motion/react";
 import {
   Bar,
@@ -16,45 +16,19 @@ import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { useLedger } from "@/components/LedgerContext";
 import { PerspectiveCard } from "@/components/PerspectiveCard";
 import { PlatformBadge } from "@/components/PlatformBadge";
-import { fetchMonthlyFees } from "@/lib/api";
 import { formatINR, formatMonthLabel, PLATFORM_META } from "@/lib/format";
-import type { MonthlyFeeStat, Platform } from "@/lib/types";
+import type { Platform } from "@/lib/types";
 
 const PLATFORMS: Platform[] = ["blinkit", "zepto", "swiggy"];
 type PlatformFilter = "all" | Platform;
 type ChartMode = "stacked" | "platform";
 
 export default function FeesPage() {
-  const { orders } = useLedger();
-  const [monthlyStats, setMonthlyStats] = useState<MonthlyFeeStat[]>([]);
+  const { orders, monthlyFees: monthlyStats, loading, error } = useLedger();
   const [selectedPlatform, setSelectedPlatform] =
     useState<PlatformFilter>("all");
   const [chartMode, setChartMode] = useState<ChartMode>("stacked");
   const [shiftPct, setShiftPct] = useState<number>(100);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    void fetchMonthlyFees()
-      .then((feesData) => {
-        if (!active) return;
-        setMonthlyStats(feesData);
-        setError(null);
-      })
-      .catch((err: unknown) => {
-        if (!active) return;
-        setError(
-          err instanceof Error ? err.message : "Failed to load fee analytics."
-        );
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [orders]);
 
   const filteredMonthlyStats = useMemo(() => {
     if (selectedPlatform === "all") return monthlyStats;
@@ -188,22 +162,31 @@ export default function FeesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#e4ddd0] pb-4">
-        <div>
-          <p className="font-mono text-[11px] uppercase tracking-widest text-[#C2410C]">
-            Fee Decomposition
-          </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#181615] sm:text-3xl">
-            Hidden Fee X-Ray
-          </h1>
+      {error && (
+        <div className="border border-[#C2410C]/40 bg-[#C2410C]/10 px-4 py-3 text-sm text-[#C2410C]">
+          {error}
         </div>
+      )}
 
+      {!loading && orders.length === 0 ? (
+        <div className="border border-[#e4ddd0] bg-white px-6 py-14 text-center">
+          <p className="font-mono text-sm font-medium text-[#181615]">
+            No fee data yet
+          </p>
+          <p className="mt-1 text-xs text-[#78716c]">
+            Upload a Blinkit, Zepto, or Swiggy PDF receipt to see your handling,
+            delivery, and surge fee breakdown.
+          </p>
+        </div>
+      ) : (
+        <>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e4ddd0] pb-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center border border-[#e4ddd0] bg-[#f2ede4] p-0.5">
             {(
               [
-                ["stacked", "Fee Type"],
-                ["platform", "By Platform"],
+                ["stacked", "By Fee Type"],
+                ["platform", "By App"],
               ] as const
             ).map(([mode, label]) => {
               const active = chartMode === mode;
@@ -212,11 +195,10 @@ export default function FeesPage() {
                   key={mode}
                   type="button"
                   onClick={() => setChartMode(mode)}
-                  className={`relative px-2.5 py-1 font-mono text-xs uppercase tracking-wider transition-colors ${
-                    active
-                      ? "font-semibold text-white"
-                      : "text-[#78716c] hover:text-[#181615]"
-                  }`}
+                  className={`relative px-2.5 py-1 font-mono text-xs uppercase tracking-wider transition-colors ${active
+                    ? "font-semibold text-white"
+                    : "text-[#78716c] hover:text-[#181615]"
+                    }`}
                 >
                   {active && (
                     <motion.span
@@ -244,11 +226,10 @@ export default function FeesPage() {
                     key={plat}
                     type="button"
                     onClick={() => setSelectedPlatform(plat)}
-                    className={`relative px-2.5 py-1 font-mono text-xs uppercase tracking-wider transition-colors ${
-                      active
-                        ? "font-semibold text-white"
-                        : "text-[#78716c] hover:text-[#181615]"
-                    }`}
+                    className={`relative px-2.5 py-1 font-mono text-xs uppercase tracking-wider transition-colors ${active
+                      ? "font-semibold text-white"
+                      : "text-[#78716c] hover:text-[#181615]"
+                      }`}
                   >
                     {active && (
                       <motion.span
@@ -270,13 +251,7 @@ export default function FeesPage() {
         </div>
       </div>
 
-      {error && (
-        <div className="border border-[#C2410C]/40 bg-[#C2410C]/10 px-4 py-3 text-sm text-[#C2410C]">
-          {error}
-        </div>
-      )}
-
-      {/* 4-Column 3D Perspective Fee Strip */}
+      {/* 4-Column Fee Summary */}
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <PerspectiveCard spotlightColor="rgba(24, 22, 21, 0.06)">
           <div className="p-4">
@@ -355,13 +330,13 @@ export default function FeesPage() {
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e4ddd0] px-4 py-3">
             <h2 className="font-mono text-xs font-semibold uppercase tracking-widest text-[#181615]">
               {chartMode === "stacked"
-                ? `Monthly Surcharge Breakdown (${selectedPlatform})`
-                : "Monthly Hidden Fees by Platform"}
+                ? `Monthly Extra Fees (${selectedPlatform})`
+                : "Monthly Extra Fees by App"}
             </h2>
             <span className="font-mono text-[11px] text-[#78716c]">
               {chartMode === "stacked"
-                ? "Handling + Delivery + Surge stacked by month"
-                : "Blinkit vs Zepto vs Swiggy total hidden fees"}
+                ? "Handling, delivery & surge"
+                : "Blinkit vs Zepto vs Swiggy"}
             </span>
           </div>
 
@@ -630,6 +605,8 @@ export default function FeesPage() {
           </table>
         </div>
       </section>
+        </>
+      )}
     </div>
   );
 }

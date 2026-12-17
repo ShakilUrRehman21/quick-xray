@@ -56,6 +56,7 @@ export interface InflationHistoryPoint {
 
 export interface InflationItem {
   canonical_name: string;
+  comparable_unit?: string;
   purchase_count: number;
   first_unit_price: number;
   latest_unit_price: number;

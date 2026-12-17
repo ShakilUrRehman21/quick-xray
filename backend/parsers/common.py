@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import re
 import statistics
+import threading
 import uuid
 from datetime import datetime, timezone
 from typing import Literal
@@ -16,32 +17,27 @@ from models import LineItem, ParsedOrder
 from parsers.normalizer import normalize_item_name
 
 _OCR_ENGINE = None
+_OCR_LOCK = threading.Lock()
 
 
 def _get_ocr_engine():
     global _OCR_ENGINE
     if _OCR_ENGINE is None:
-        from rapidocr_onnxruntime import RapidOCR
+        with _OCR_LOCK:
+            if _OCR_ENGINE is None:
+                from rapidocr_onnxruntime import RapidOCR
 
-        _OCR_ENGINE = RapidOCR()
+                _OCR_ENGINE = RapidOCR()
     return _OCR_ENGINE
 
 
-def extract_text_from_pdf(pdf_path: str) -> str:
-    """Extract text via pdfplumber, falling back to adaptive RapidOCR for image-only PDFs."""
-    with pdfplumber.open(pdf_path) as pdf:
-        text = "\n".join(page.extract_text() or "" for page in pdf.pages)
-
-    if len(text.strip()) >= 30:
-        return text
-
+def _run_ocr_on_pdf(pdf_path: str) -> str:
     engine = _get_ocr_engine()
     doc = pdfium.PdfDocument(pdf_path)
     page_texts: list[str] = []
     try:
         for page in doc:
             pil_image = page.render(scale=2.5).to_pil()
-            # Normalize contrast for low-contrast scans or mobile receipt screenshots
             enhanced = ImageOps.autocontrast(pil_image.convert("L")).convert("RGB")
             result, _ = engine(np.array(enhanced))
             if not result:
@@ -75,6 +71,16 @@ def extract_text_from_pdf(pdf_path: str) -> str:
         doc.close()
 
     return "\n".join(page_texts)
+
+
+def extract_text_from_pdf(pdf_path: str) -> str:
+    """Extract text via pdfplumber, falling back to adaptive RapidOCR for image-only PDFs."""
+    with pdfplumber.open(pdf_path) as pdf:
+        text = "\n".join(page.extract_text() or "" for page in pdf.pages)
+
+    if len(text.strip()) >= 30:
+        return text
+    return _run_ocr_on_pdf(pdf_path)
 
 
 _MULTI_SPACE_RE = re.compile(r"\s+")
@@ -182,11 +188,13 @@ def extract_pdf_content(
     extracted_text = text
     tables: list[list[list[str | None]]] = []
     if pdf_path and os.path.exists(pdf_path):
-        if not extracted_text:
-            extracted_text = extract_text_from_pdf(pdf_path)
         with pdfplumber.open(pdf_path) as pdf:
+            if not extracted_text:
+                extracted_text = "\n".join(page.extract_text() or "" for page in pdf.pages)
             for page in pdf.pages:
                 tables.extend(page.extract_tables() or [])
+        if len(extracted_text.strip()) < 30:
+            extracted_text = _run_ocr_on_pdf(pdf_path)
     return extracted_text, tables
 
 

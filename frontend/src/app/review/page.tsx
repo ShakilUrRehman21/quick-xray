@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react";
 import { Calculator, Check, CheckCircle2 } from "lucide-react";
 import { useLedger } from "@/components/LedgerContext";
-import { PerspectiveCard } from "@/components/PerspectiveCard";
 import { PlatformBadge } from "@/components/PlatformBadge";
 import { updateOrderReview } from "@/lib/api";
 import { formatINR, formatShortDate } from "@/lib/format";
@@ -125,69 +124,39 @@ export default function ReviewQueuePage() {
 
   return (
     <div className="space-y-6">
-      <div className="border-b border-[#e4ddd0] pb-4">
-        <p className="font-mono text-[11px] uppercase tracking-widest text-[#C2410C]">
-          Arithmetic Reconciliation
-        </p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#181615] sm:text-3xl">
-          Review Queue
-        </h1>
-      </div>
-
       {saveError && (
         <div className="border border-[#C2410C]/40 bg-[#C2410C]/10 px-4 py-3 text-sm text-[#C2410C]">
           {saveError}
         </div>
       )}
 
-      {/* Queue Summary Strip */}
-      <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <PerspectiveCard spotlightColor="rgba(180, 83, 9, 0.08)">
-          <div className="p-4">
-            <p className="font-mono text-[11px] uppercase tracking-widest text-[#78716c]">
-              Pending Review
-            </p>
-            <p className="mt-1.5 font-mono text-2xl font-semibold text-[#181615] tabular-nums">
-              {orders.length}
-            </p>
-          </div>
-        </PerspectiveCard>
-
-        <PerspectiveCard spotlightColor="rgba(194, 65, 12, 0.09)">
-          <div className="p-4">
-            <p className="font-mono text-[11px] uppercase tracking-widest text-[#78716c]">
-              Combined Discrepancy
-            </p>
-            <p className="mt-1.5 font-mono text-2xl font-semibold text-[#C2410C] tabular-nums">
-              {formatINR(totalDiscrepancy)}
-            </p>
-          </div>
-        </PerspectiveCard>
-
-        <PerspectiveCard spotlightColor="rgba(4, 120, 87, 0.08)">
-          <div className="p-4">
-            <p className="font-mono text-[11px] uppercase tracking-widest text-[#78716c]">
-              Validation Threshold
-            </p>
-            <p className="mt-1.5 font-mono text-2xl font-semibold text-[#181615] tabular-nums">
-              ±₹1.00
-            </p>
-          </div>
-        </PerspectiveCard>
-      </section>
+      {orders.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border border-[#e4ddd0] bg-white px-4 py-3">
+          <p className="text-xs text-[#78716c]">
+            <span className="font-mono font-semibold text-[#181615]">
+              {orders.length} {orders.length === 1 ? "receipt" : "receipts"}
+            </span>{" "}
+            had a total mismatch greater than ±₹1.00. Adjust the numbers below
+            and save.
+          </p>
+          <span className="font-mono text-xs font-semibold text-[#C2410C] tabular-nums">
+            Total difference: {formatINR(totalDiscrepancy)}
+          </span>
+        </div>
+      )}
 
       {loading ? (
         <div className="border border-[#e4ddd0] bg-white px-4 py-12 text-center font-mono text-xs text-[#78716c]">
-          Loading flagged orders...
+          Loading receipts...
         </div>
       ) : orders.length === 0 ? (
         <div className="flex flex-col items-center justify-center border border-[#e4ddd0] bg-white px-6 py-16 text-center">
           <CheckCircle2 className="h-6 w-6 text-[#047857]" strokeWidth={1.5} />
           <p className="mt-3 font-mono text-sm font-medium text-[#181615]">
-            Review Queue Empty
+            All Receipts Verified
           </p>
           <p className="mt-1 text-xs text-[#78716c]">
-            All uploaded invoices pass arithmetic validation within tolerance.
+            Every uploaded receipt adds up cleanly — nothing needs manual review.
           </p>
         </div>
       ) : (

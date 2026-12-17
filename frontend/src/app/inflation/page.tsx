@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, Search } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -17,46 +17,16 @@ import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { useLedger } from "@/components/LedgerContext";
 import { PerspectiveCard } from "@/components/PerspectiveCard";
 import { PlatformBadge } from "@/components/PlatformBadge";
-import { fetchInflationStats } from "@/lib/api";
 import { formatINR, formatShortDate, PLATFORM_META } from "@/lib/format";
 import type { InflationItem } from "@/lib/types";
 
 type DirectionFilter = "all" | "hikes" | "drops";
-type SortKey = "pct_change" | "purchase_count" | "latest_unit_price";
 
 export default function InflationPage() {
-  const { orders } = useLedger();
-  const [items, setItems] = useState<InflationItem[]>([]);
+  const { inflationItems: items, loading, error } = useLedger();
   const [search, setSearch] = useState("");
   const [direction, setDirection] = useState<DirectionFilter>("all");
-  const [sortBy, setSortBy] = useState<SortKey>("pct_change");
   const [expandedItem, setExpandedItem] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    void fetchInflationStats()
-      .then((data) => {
-        if (!active) return;
-        setItems(data);
-        setError(null);
-      })
-      .catch((err: unknown) => {
-        if (!active) return;
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Failed to load inflation analytics."
-        );
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [orders]);
 
   const summary = useMemo(() => {
     if (items.length === 0) {
@@ -87,95 +57,84 @@ export default function InflationPage() {
         if (direction === "drops" && item.pct_change > 0) return false;
         return true;
       })
-      .sort((a, b) => b[sortBy] - a[sortBy]);
-  }, [items, search, direction, sortBy]);
+      .sort((a, b) => b.pct_change - a.pct_change);
+  }, [items, search, direction]);
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#e4ddd0] pb-4">
-        <div>
-          <p className="font-mono text-[11px] uppercase tracking-widest text-[#6D28D9]">
-            Unit Price Drift
-          </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#181615] sm:text-3xl">
-            Personal Inflation Tracker
-          </h1>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center border border-[#e4ddd0] bg-[#f2ede4] p-0.5">
-            {(
-              [
-                ["all", "All"],
-                ["hikes", "Price Hikes"],
-                ["drops", "Drops / Flat"],
-              ] as const
-            ).map(([key, label]) => {
-              const active = direction === key;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setDirection(key)}
-                  className={`relative px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider transition-colors ${
-                    active
-                      ? "font-semibold text-white"
-                      : "text-[#78716c] hover:text-[#181615]"
-                  }`}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="inflation-filter-tab"
-                      transition={{
-                        type: "spring",
-                        stiffness: 500,
-                        damping: 36,
-                      }}
-                      className="absolute inset-0 bg-[#047857]"
-                    />
-                  )}
-                  <span className="relative z-10">{label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <select
-            aria-label="Sort inflation items"
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as SortKey)}
-            className="border border-[#e4ddd0] bg-white px-2.5 py-1.5 font-mono text-xs text-[#181615] focus:border-[#047857] focus:outline-none"
-          >
-            <option value="pct_change">Sort: Highest % Change</option>
-            <option value="purchase_count">Sort: Most Purchased</option>
-            <option value="latest_unit_price">Sort: Latest Price</option>
-          </select>
-
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#78716c]" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search canonical items..."
-              className="w-full border border-[#e4ddd0] bg-white py-1.5 pl-9 pr-3 font-mono text-xs text-[#181615] placeholder:text-[#78716c] focus:border-[#047857] focus:outline-none"
-            />
-          </div>
-        </div>
-      </div>
-
       {error && (
         <div className="border border-[#C2410C]/40 bg-[#C2410C]/10 px-4 py-3 text-sm text-[#C2410C]">
           {error}
         </div>
       )}
 
-      {/* 4-Column 3D Perspective Summary */}
+      {!loading && items.length === 0 ? (
+        <div className="border border-[#e4ddd0] bg-white px-6 py-14 text-center">
+          <p className="font-mono text-sm font-medium text-[#181615]">
+            No repeat items yet
+          </p>
+          <p className="mt-1 text-xs text-[#78716c]">
+            Upload 2 or more receipts with the same item to track how prices
+            change across apps.
+          </p>
+        </div>
+      ) : (
+        <>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e4ddd0] pb-3">
+        <div className="flex items-center border border-[#e4ddd0] bg-[#f2ede4] p-0.5">
+          {(
+            [
+              ["all", "All"],
+              ["hikes", "Price Hikes"],
+              ["drops", "Drops / Flat"],
+            ] as const
+          ).map(([key, label]) => {
+            const active = direction === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setDirection(key)}
+                className={`relative px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider transition-colors ${active
+                  ? "font-semibold text-white"
+                  : "text-[#78716c] hover:text-[#181615]"
+                  }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="inflation-filter-tab"
+                    transition={{
+                      type: "spring",
+                      stiffness: 500,
+                      damping: 36,
+                    }}
+                    className="absolute inset-0 bg-[#047857]"
+                  />
+                )}
+                <span className="relative z-10">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="relative w-full sm:w-64">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#78716c]" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search items..."
+            className="w-full border border-[#e4ddd0] bg-white py-1.5 pl-9 pr-3 font-mono text-xs text-[#181615] placeholder:text-[#78716c] focus:border-[#047857] focus:outline-none"
+          />
+        </div>
+      </div>
+
+      {/* 4-Column Price Change Summary */}
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <PerspectiveCard spotlightColor="rgba(109, 40, 217, 0.08)">
           <div className="p-4">
             <p className="font-mono text-[11px] uppercase tracking-widest text-[#78716c]">
-              Repeat Staples Tracked
+              Repeat Items
             </p>
             <p className="mt-1.5 font-mono text-2xl font-semibold text-[#181615] tabular-nums">
               <AnimatedNumber
@@ -184,7 +143,7 @@ export default function InflationPage() {
               />
             </p>
             <p className="mt-1 font-mono text-[11px] text-[#78716c]">
-              Items purchased 2+ times
+              Purchased 2+ times
             </p>
           </div>
         </PerspectiveCard>
@@ -192,12 +151,11 @@ export default function InflationPage() {
         <PerspectiveCard spotlightColor="rgba(194, 65, 12, 0.09)">
           <div className="p-4">
             <p className="font-mono text-[11px] uppercase tracking-widest text-[#78716c]">
-              Avg Basket Drift
+              Avg Price Change
             </p>
             <p
-              className={`mt-1.5 font-mono text-2xl font-semibold tabular-nums ${
-                summary.avgDrift > 0 ? "text-[#C2410C]" : "text-[#047857]"
-              }`}
+              className={`mt-1.5 font-mono text-2xl font-semibold tabular-nums ${summary.avgDrift > 0 ? "text-[#C2410C]" : "text-[#047857]"
+                }`}
             >
               {summary.avgDrift > 0 ? "+" : ""}
               <AnimatedNumber
@@ -206,7 +164,7 @@ export default function InflationPage() {
               />
             </p>
             <p className="mt-1 font-mono text-[11px] text-[#78716c]">
-              Mean unit price movement
+              Across repeat items
             </p>
           </div>
         </PerspectiveCard>
@@ -219,7 +177,7 @@ export default function InflationPage() {
         >
           <div className="p-4">
             <p className="font-mono text-[11px] uppercase tracking-widest text-[#78716c]">
-              Steepest Hike
+              Biggest Increase
             </p>
             <p className="mt-1.5 truncate font-medium capitalize text-[#181615]">
               {summary.steepest ? summary.steepest.canonical_name : "--"}
@@ -240,7 +198,7 @@ export default function InflationPage() {
         >
           <div className="p-4">
             <p className="font-mono text-[11px] uppercase tracking-widest text-[#78716c]">
-              Lowest Drift / Drop
+              Biggest Drop
             </p>
             <p className="mt-1.5 truncate font-medium capitalize text-[#181615]">
               {summary.bestDrop ? summary.bestDrop.canonical_name : "--"}
@@ -257,10 +215,10 @@ export default function InflationPage() {
       <section className="border border-[#e4ddd0] bg-white">
         <div className="flex items-center justify-between border-b border-[#e4ddd0] px-4 py-3">
           <h2 className="font-mono text-xs font-semibold uppercase tracking-widest text-[#181615]">
-            Repeat Purchases ({filteredSorted.length})
+            Items ({filteredSorted.length})
           </h2>
           <span className="font-mono text-[11px] text-[#78716c]">
-            Click any row to inspect unit price trajectory across platforms
+            Click any item to see price history
           </span>
         </div>
 
@@ -269,12 +227,12 @@ export default function InflationPage() {
             <thead>
               <tr className="border-b border-[#e4ddd0] bg-[#f2ede4] font-mono text-[11px] uppercase tracking-wider text-[#78716c]">
                 <th className="w-8 px-3 py-2.5" />
-                <th className="px-4 py-2.5 font-medium">Canonical Item</th>
+                <th className="px-4 py-2.5 font-medium">Item</th>
                 <th className="px-4 py-2.5 font-medium text-right">Purchases</th>
                 <th className="px-4 py-2.5 font-medium text-right">First Price</th>
                 <th className="px-4 py-2.5 font-medium text-right">Latest Price</th>
                 <th className="px-4 py-2.5 font-medium text-right">% Change</th>
-                <th className="px-4 py-2.5 font-medium">Cheapest Platform</th>
+                <th className="px-4 py-2.5 font-medium">Cheapest App</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#e4ddd0]">
@@ -321,7 +279,13 @@ export default function InflationPage() {
                           )}
                         </td>
                         <td className="px-4 py-3 font-medium capitalize text-[#181615]">
-                          {item.canonical_name}
+                          <span>{item.canonical_name}</span>
+                          {item.comparable_unit &&
+                            item.comparable_unit !== "unit" && (
+                              <span className="ml-2 border border-[#e4ddd0] bg-[#faf8f4] px-1.5 py-0.5 font-mono text-[10px] font-normal lowercase text-[#78716c]">
+                                per {item.comparable_unit}
+                              </span>
+                            )}
                         </td>
                         <td className="px-4 py-3 text-right font-mono text-xs text-[#181615] tabular-nums">
                           {item.purchase_count}
@@ -334,11 +298,10 @@ export default function InflationPage() {
                         </td>
                         <td className="px-4 py-3 text-right">
                           <span
-                            className={`inline-flex items-center border px-2 py-0.5 font-mono text-xs font-medium tabular-nums ${
-                              isInflation
-                                ? "border-[#C2410C]/40 bg-[#C2410C]/10 text-[#C2410C]"
-                                : "border-[#047857]/35 bg-[#047857]/10 text-[#047857]"
-                            }`}
+                            className={`inline-flex items-center border px-2 py-0.5 font-mono text-xs font-medium tabular-nums ${isInflation
+                              ? "border-[#C2410C]/40 bg-[#C2410C]/10 text-[#C2410C]"
+                              : "border-[#047857]/35 bg-[#047857]/10 text-[#047857]"
+                              }`}
                           >
                             {item.pct_change > 0 ? "+" : ""}
                             {item.pct_change.toFixed(2)}%
@@ -495,6 +458,8 @@ export default function InflationPage() {
           </table>
         </div>
       </section>
+        </>
+      )}
     </div>
   );
 }

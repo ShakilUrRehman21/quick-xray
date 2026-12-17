@@ -141,3 +141,61 @@ def test_get_orders_and_needs_review_filter() -> None:
 def test_base_parser_is_abstract() -> None:
     with pytest.raises(TypeError):
         BaseParser()  # type: ignore[abstract]
+
+
+def test_insert_order_rolls_back_on_line_item_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bad_order = _make_order(order_id="ORD-ROLLBACK", file_hash="rollback-hash")
+    bad_order.line_items[1].raw_name = None  # type: ignore[assignment]
+
+    with pytest.raises(Exception):
+        db.insert_order(bad_order)
+
+    assert db.file_hash_exists("rollback-hash") is False
+    assert db.get_orders() == []
+
+
+def test_concurrent_file_db_writes_and_pagination(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    db_file = tmp_path / "concurrent.duckdb"
+    monkeypatch.setenv("DB_PATH", str(db_file))
+    db.init_db()
+
+    def write_one(idx: int) -> None:
+        order = _make_order(
+            order_id=f"ORD-CONC-{idx}",
+            file_hash=f"conc-hash-{idx}",
+            grand_total=215.0,
+        )
+        db.insert_order(order)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(write_one, range(8)))
+
+    all_orders = db.get_orders()
+    assert len(all_orders) == 8
+
+    with TestClient(main.app) as client:
+        page1 = client.get("/orders?limit=3&offset=0").json()
+        page2 = client.get("/orders?limit=3&offset=3").json()
+    assert len(page1) == 3
+    assert len(page2) == 3
+    assert {o["order_id"] for o in page1}.isdisjoint(
+        {o["order_id"] for o in page2}
+    )
+
+
+def test_clear_all_orders_respects_foreign_keys(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "clear_test.duckdb"))
+    db.init_db()
+    db.insert_order(_make_order(order_id="ORD-CLR-1", file_hash="clr-hash-1"))
+    assert len(db.get_orders()) == 1
+
+    db.clear_all_orders()
+    assert db.get_orders() == []

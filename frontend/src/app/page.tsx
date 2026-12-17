@@ -6,7 +6,6 @@ import {
   ChevronDown,
   ChevronRight,
   Database,
-  RefreshCw,
   Search,
   Upload,
 } from "lucide-react";
@@ -16,12 +15,11 @@ import { useLedger } from "@/components/LedgerContext";
 import { PerspectiveCard } from "@/components/PerspectiveCard";
 import { PlatformBadge } from "@/components/PlatformBadge";
 import { TelemetryStage3D } from "@/components/TelemetryStage3D";
-import { formatINR, formatShortDate, PLATFORM_META } from "@/lib/format";
+import { formatINR, formatShortDate } from "@/lib/format";
 import type { Platform } from "@/lib/types";
 
 type PlatformFilter = "all" | Platform;
-type StatusFilter = "all" | "verified" | "review";
-type SortKey = "newest" | "spend" | "fees";
+type OverviewTab = "receipts" | "3d";
 
 const PLATFORM_BORDER_HOVER: Record<Platform, string> = {
   blinkit: "hover:border-l-[#EAB308]",
@@ -42,8 +40,7 @@ export default function OverviewPage() {
   } = useLedger();
 
   const [platformFilter, setPlatformFilter] = useState<PlatformFilter>("all");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [sortBy, setSortBy] = useState<SortKey>("newest");
+  const [activeTab, setActiveTab] = useState<OverviewTab>("receipts");
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
 
@@ -81,14 +78,8 @@ export default function OverviewPage() {
 
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const filtered = orders.filter((order) => {
+    return orders.filter((order) => {
       if (platformFilter !== "all" && order.platform !== platformFilter) {
-        return false;
-      }
-      if (statusFilter === "verified" && order.needs_review) {
-        return false;
-      }
-      if (statusFilter === "review" && !order.needs_review) {
         return false;
       }
       if (q) {
@@ -102,371 +93,286 @@ export default function OverviewPage() {
       }
       return true;
     });
-
-    if (sortBy === "spend") {
-      return [...filtered].sort((a, b) => b.grand_total - a.grand_total);
-    }
-    if (sortBy === "fees") {
-      return [...filtered].sort(
-        (a, b) =>
-          b.handling_fee +
-          b.delivery_fee +
-          b.surge_fee -
-          (a.handling_fee + a.delivery_fee + a.surge_fee)
-      );
-    }
-    return filtered;
-  }, [orders, platformFilter, statusFilter, searchQuery, sortBy]);
+  }, [orders, platformFilter, searchQuery]);
 
   const avgFeePerOrder =
     stats && stats.total_orders > 0
       ? stats.total_hidden_fees / stats.total_orders
       : 0;
 
-  const totalFees =
-    feeTotals.handling + feeTotals.delivery + feeTotals.surge;
-
   return (
     <div className="space-y-6">
-      {/* Editorial Command Header */}
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.28, ease: [0.2, 0, 0, 1] }}
-        className="flex flex-wrap items-end justify-between gap-4 border-b border-[#e4ddd0] pb-4"
-      >
-        <div>
-          <p className="font-mono text-[11px] uppercase tracking-widest text-[#047857]">
-            Quick-Commerce Audit Terminal
-          </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#181615] sm:text-3xl">
-            Spend, Hidden Fees &amp; 3D Telemetry
-          </h1>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={seeding}
-            onClick={() => void seedDemo()}
-            className="inline-flex items-center gap-2 border border-[#e4ddd0] bg-white px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-[#181615] transition-colors hover:border-[#181615] disabled:opacity-50"
-          >
-            <Database className="h-3.5 w-3.5 text-[#047857]" />
-            {seeding ? "Loading..." : "Load Sample Data"}
-          </button>
-          <button
-            type="button"
-            onClick={() => setUploadOpen(true)}
-            className="inline-flex items-center gap-2 border border-[#047857] bg-[#047857] px-3 py-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-white transition-colors hover:bg-[#065f46]"
-          >
-            <Upload className="h-3.5 w-3.5" />
-            Upload PDFs
-          </button>
+      {error && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border border-[#C2410C]/40 bg-[#C2410C]/10 px-4 py-3 text-sm text-[#C2410C]">
+          <div>
+            <span className="font-mono text-xs font-semibold uppercase tracking-wider">
+              Connection Issue:
+            </span>{" "}
+            Could not reach the receipt server ({error}). Check that the backend
+            is running.
+          </div>
           <button
             type="button"
             onClick={() => void refresh()}
-            className="inline-flex items-center gap-2 border border-[#e4ddd0] bg-white px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-[#78716c] transition-colors hover:border-[#181615] hover:text-[#181615]"
+            className="border border-[#C2410C]/40 bg-white px-3 py-1 font-mono text-xs font-semibold uppercase tracking-wider text-[#C2410C] hover:bg-[#C2410C] hover:text-white"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Sync
+            Retry
           </button>
-        </div>
-      </motion.div>
-
-      {error && (
-        <div className="border border-[#C2410C]/40 bg-[#C2410C]/10 px-4 py-3 text-sm text-[#C2410C]">
-          <span className="font-mono text-xs font-semibold uppercase tracking-wider">
-            API Error:
-          </span>{" "}
-          {error}
         </div>
       )}
 
-      {/* 12-Col Hero Grid: 3D Perspective KPI Cards + Interactive WebGL 3D Stage */}
-      <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:col-span-7">
-          <PerspectiveCard spotlightColor="rgba(4, 120, 87, 0.1)">
-            <div className="flex h-full flex-col justify-between p-5">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="font-mono text-[11px] uppercase tracking-widest text-[#78716c]">
-                    Total Gross Spend
-                  </p>
-                  <p className="mt-2 font-mono text-3xl font-semibold tracking-tight text-[#181615] tabular-nums">
-                    {loading || !stats ? (
-                      "--"
-                    ) : (
-                      <AnimatedNumber
-                        value={stats.total_spend}
-                        formatter={formatINR}
-                      />
-                    )}
-                  </p>
-                </div>
-                <span className="border border-[#047857]/35 bg-[#047857]/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#047857] tabular-nums">
-                  -{formatINR(feeTotals.discount)} saved
-                </span>
-              </div>
+      {!loading && orders.length === 0 ? (
+        <section className="border border-[#e4ddd0] bg-white p-8 sm:p-10">
+          <div className="max-w-2xl">
+            <p className="font-mono text-[11px] uppercase tracking-widest text-[#047857]">
+              Getting Started
+            </p>
+            <h2 className="mt-2 text-2xl font-semibold tracking-tight text-[#181615]">
+              Start tracking your grocery receipts
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-[#78716c]">
+              Upload Blinkit, Zepto, or Swiggy Instamart PDF invoices to see
+              what you actually spent, how much went to handling, delivery, and
+              surge fees, and which everyday items got more expensive.
+            </p>
 
-              <div className="mt-6">
-                <div className="flex h-2 w-full bg-[#f2ede4]">
-                  {platformBreakdown.map((p) => (
-                    <div
-                      key={p.platform}
-                      style={{
-                        width: `${p.spendShare}%`,
-                        backgroundColor: PLATFORM_META[p.platform].hex,
-                      }}
-                      className="h-full transition-all duration-300"
-                    />
-                  ))}
-                </div>
-                <div className="mt-2.5 flex flex-wrap gap-3 font-mono text-[10px] uppercase tracking-wider text-[#78716c]">
-                  {platformBreakdown.map((p) => (
-                    <span
-                      key={p.platform}
-                      className="inline-flex items-center gap-1.5"
-                    >
-                      <span
-                        className="inline-block h-2 w-2"
-                        style={{ backgroundColor: PLATFORM_META[p.platform].hex }}
-                      />
-                      {PLATFORM_META[p.platform].label}{" "}
-                      {p.spendShare.toFixed(0)}%
-                    </span>
-                  ))}
-                </div>
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setUploadOpen(true)}
+                className="inline-flex items-center gap-2 border border-[#047857] bg-[#047857] px-4 py-2.5 font-mono text-xs font-semibold uppercase tracking-wider text-white transition-colors hover:bg-[#065f46]"
+              >
+                <Upload className="h-4 w-4" />
+                Upload PDF Receipts
+              </button>
+              <button
+                type="button"
+                disabled={seeding}
+                onClick={() => void seedDemo()}
+                className="inline-flex items-center gap-2 border border-[#e4ddd0] bg-[#faf8f4] px-4 py-2.5 font-mono text-xs uppercase tracking-wider text-[#181615] transition-colors hover:border-[#181615] disabled:opacity-50"
+              >
+                <Database className="h-4 w-4 text-[#047857]" />
+                {seeding ? "Loading Samples..." : "Try with Sample Receipts"}
+              </button>
+            </div>
+
+            <div className="mt-8 grid grid-cols-1 gap-3 border-t border-[#e4ddd0] pt-6 sm:grid-cols-3">
+              <div className="border border-[#e4ddd0] bg-[#faf8f4] p-3.5">
+                <p className="font-mono text-[10px] uppercase tracking-widest text-[#047857]">
+                  01 / Upload
+                </p>
+                <p className="mt-1 text-xs font-medium text-[#181615]">
+                  Drop PDF invoices from your email or app history
+                </p>
+              </div>
+              <div className="border border-[#e4ddd0] bg-[#faf8f4] p-3.5">
+                <p className="font-mono text-[10px] uppercase tracking-widest text-[#047857]">
+                  02 / Extra Fees
+                </p>
+                <p className="mt-1 text-xs font-medium text-[#181615]">
+                  Separate handling, delivery, and surge fees from item cost
+                </p>
+              </div>
+              <div className="border border-[#e4ddd0] bg-[#faf8f4] p-3.5">
+                <p className="font-mono text-[10px] uppercase tracking-widest text-[#047857]">
+                  03 / Price Changes
+                </p>
+                <p className="mt-1 text-xs font-medium text-[#181615]">
+                  Track repeat staples across apps on a normalized unit basis
+                </p>
               </div>
             </div>
-          </PerspectiveCard>
+          </div>
+        </section>
+      ) : (
+        <>
 
-          <PerspectiveCard spotlightColor="rgba(194, 65, 12, 0.1)">
-            <div className="flex h-full flex-col justify-between p-5">
-              <div>
-                <p className="font-mono text-[11px] uppercase tracking-widest text-[#78716c]">
-                  Hidden Fee Burden
-                </p>
-                <div className="mt-2 flex flex-wrap items-baseline gap-2.5">
-                  <p className="font-mono text-3xl font-semibold tracking-tight text-[#C2410C] tabular-nums">
-                    {loading || !stats ? (
-                      "--"
-                    ) : (
-                      <AnimatedNumber
-                        value={stats.total_hidden_fees}
-                        formatter={formatINR}
-                      />
-                    )}
-                  </p>
-                  {stats && (
-                    <span className="border border-[#C2410C]/35 bg-[#C2410C]/10 px-1.5 py-0.5 font-mono text-xs font-medium text-[#C2410C] tabular-nums">
-                      {stats.hidden_fee_pct.toFixed(2)}%
-                    </span>
-                  )}
-                </div>
-              </div>
+      {/* 4 Clean KPI Cards */}
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <PerspectiveCard spotlightColor="rgba(4, 120, 87, 0.08)">
+          <div className="p-5">
+            <p className="font-mono text-[11px] uppercase tracking-widest text-[#78716c]">
+              Total Spent
+            </p>
+            <p className="mt-2 font-mono text-3xl font-semibold tracking-tight text-[#181615] tabular-nums">
+              {loading || !stats ? (
+                "--"
+              ) : (
+                <AnimatedNumber
+                  value={stats.total_spend}
+                  formatter={formatINR}
+                />
+              )}
+            </p>
+            <p className="mt-2 font-mono text-[11px] text-[#047857] tabular-nums">
+              {formatINR(feeTotals.discount)} saved in discounts
+            </p>
+          </div>
+        </PerspectiveCard>
 
-              <div className="mt-6">
-                <div className="flex h-2 w-full bg-[#f2ede4]">
-                  <div
-                    className="h-full bg-[#181615] transition-all duration-300"
-                    style={{
-                      width:
-                        totalFees > 0
-                          ? `${(feeTotals.handling / totalFees) * 100}%`
-                          : "0%",
-                    }}
-                  />
-                  <div
-                    className="h-full bg-[#B45309] transition-all duration-300"
-                    style={{
-                      width:
-                        totalFees > 0
-                          ? `${(feeTotals.delivery / totalFees) * 100}%`
-                          : "0%",
-                    }}
-                  />
-                  <div
-                    className="h-full bg-[#C2410C] transition-all duration-300"
-                    style={{
-                      width:
-                        totalFees > 0
-                          ? `${(feeTotals.surge / totalFees) * 100}%`
-                          : "0%",
-                    }}
-                  />
-                </div>
-                <div className="mt-2.5 flex justify-between font-mono text-[10px] uppercase tracking-wider text-[#78716c] tabular-nums">
-                  <span>H: {formatINR(feeTotals.handling)}</span>
-                  <span>D: {formatINR(feeTotals.delivery)}</span>
-                  <span>S: {formatINR(feeTotals.surge)}</span>
-                </div>
-              </div>
-            </div>
-          </PerspectiveCard>
+        <PerspectiveCard spotlightColor="rgba(194, 65, 12, 0.08)">
+          <div className="p-5">
+            <p className="font-mono text-[11px] uppercase tracking-widest text-[#78716c]">
+              Extra Fees Paid
+            </p>
+            <p className="mt-2 font-mono text-3xl font-semibold tracking-tight text-[#C2410C] tabular-nums">
+              {loading || !stats ? (
+                "--"
+              ) : (
+                <AnimatedNumber
+                  value={stats.total_hidden_fees}
+                  formatter={formatINR}
+                />
+              )}
+            </p>
+            <p className="mt-2 font-mono text-[11px] text-[#78716c] tabular-nums">
+              {stats ? `${stats.hidden_fee_pct.toFixed(1)}% of total spend` : "Handling, delivery & surge"}
+            </p>
+          </div>
+        </PerspectiveCard>
 
-          <PerspectiveCard spotlightColor="rgba(4, 120, 87, 0.1)">
-            <div className="flex h-full flex-col justify-between p-5">
-              <div>
-                <p className="font-mono text-[11px] uppercase tracking-widest text-[#78716c]">
-                  Orders Analyzed
-                </p>
-                <p className="mt-2 font-mono text-3xl font-semibold tracking-tight text-[#181615] tabular-nums">
-                  {loading || !stats ? (
-                    "--"
-                  ) : (
-                    <AnimatedNumber
-                      value={stats.total_orders}
-                      formatter={(v) => String(Math.round(v))}
-                    />
-                  )}
-                </p>
-              </div>
-              <div className="mt-5 flex items-center justify-between border-t border-[#e4ddd0] pt-3 text-xs">
-                <span className="font-mono text-[11px] text-[#78716c]">
-                  {stats
-                    ? `${stats.total_orders - stats.needs_review_count} verified / ${stats.needs_review_count} flagged`
-                    : "DuckDB Ledger"}
-                </span>
-                {stats && stats.needs_review_count > 0 && (
-                  <Link
-                    href="/review"
-                    className="border border-[#C2410C]/40 bg-[#C2410C]/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#C2410C] hover:bg-[#C2410C]/20"
-                  >
-                    Reconcile
-                  </Link>
-                )}
-              </div>
-            </div>
-          </PerspectiveCard>
-
-          <PerspectiveCard spotlightColor="rgba(109, 40, 217, 0.09)">
-            <div className="flex h-full flex-col justify-between p-5">
-              <div>
-                <p className="font-mono text-[11px] uppercase tracking-widest text-[#78716c]">
-                  Avg Surcharge / Order
-                </p>
-                <p className="mt-2 font-mono text-3xl font-semibold tracking-tight text-[#181615] tabular-nums">
-                  {loading || !stats ? (
-                    "--"
-                  ) : (
-                    <AnimatedNumber
-                      value={avgFeePerOrder}
-                      formatter={formatINR}
-                    />
-                  )}
-                </p>
-              </div>
-              <div className="mt-5 flex items-center justify-between border-t border-[#e4ddd0] pt-3 font-mono text-[11px] text-[#78716c]">
-                <span>Mean fee extraction</span>
+        <PerspectiveCard spotlightColor="rgba(4, 120, 87, 0.08)">
+          <div className="p-5">
+            <p className="font-mono text-[11px] uppercase tracking-widest text-[#78716c]">
+              Receipts Tracked
+            </p>
+            <p className="mt-2 font-mono text-3xl font-semibold tracking-tight text-[#181615] tabular-nums">
+              {loading || !stats ? (
+                "--"
+              ) : (
+                <AnimatedNumber
+                  value={stats.total_orders}
+                  formatter={(v) => String(Math.round(v))}
+                />
+              )}
+            </p>
+            <div className="mt-2 flex items-center justify-between font-mono text-[11px] text-[#78716c]">
+              <span>
+                {stats
+                  ? `${stats.total_orders - stats.needs_review_count} verified`
+                  : "Local ledger"}
+              </span>
+              {stats && stats.needs_review_count > 0 && (
                 <Link
-                  href="/fees"
-                  className="uppercase tracking-wider text-[#047857] underline underline-offset-4 hover:text-[#181615]"
+                  href="/review"
+                  className="text-[#C2410C] underline underline-offset-4 hover:text-[#181615]"
                 >
-                  Open X-Ray
+                  {stats.needs_review_count} to review
                 </Link>
-              </div>
+              )}
             </div>
-          </PerspectiveCard>
-        </div>
+          </div>
+        </PerspectiveCard>
 
-        {/* Right 5 Cols: Real Interactive 3D Three.js Telemetry Stage */}
-        <div className="xl:col-span-5">
+        <PerspectiveCard spotlightColor="rgba(109, 40, 217, 0.08)">
+          <div className="p-5">
+            <p className="font-mono text-[11px] uppercase tracking-widest text-[#78716c]">
+              Avg Extra Fee / Order
+            </p>
+            <p className="mt-2 font-mono text-3xl font-semibold tracking-tight text-[#181615] tabular-nums">
+              {loading || !stats ? (
+                "--"
+              ) : (
+                <AnimatedNumber
+                  value={avgFeePerOrder}
+                  formatter={formatINR}
+                />
+              )}
+            </p>
+            <div className="mt-2 flex items-center justify-between font-mono text-[11px] text-[#78716c]">
+              <span>Per receipt</span>
+              <Link
+                href="/fees"
+                className="text-[#047857] underline underline-offset-4 hover:text-[#181615]"
+              >
+                Fee breakdown
+              </Link>
+            </div>
+          </div>
+        </PerspectiveCard>
+      </section>
+
+      {/* Focused Single-View Switcher: Receipts List vs 3D App Comparison */}
+      <div className="flex items-center justify-between border-b border-[#e4ddd0] pb-2">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab("receipts")}
+            className={`border px-3 py-1.5 font-mono text-xs uppercase tracking-wider transition-colors ${
+              activeTab === "receipts"
+                ? "border-[#181615] bg-[#181615] font-semibold text-white"
+                : "border-[#e4ddd0] bg-white text-[#78716c] hover:text-[#181615]"
+            }`}
+          >
+            Receipts ({filteredOrders.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("3d")}
+            className={`border px-3 py-1.5 font-mono text-xs uppercase tracking-wider transition-colors ${
+              activeTab === "3d"
+                ? "border-[#047857] bg-[#047857] font-semibold text-white"
+                : "border-[#e4ddd0] bg-white text-[#78716c] hover:text-[#181615]"
+            }`}
+          >
+            3D App Comparison
+          </button>
+        </div>
+      </div>
+
+      {activeTab === "3d" ? (
+        <section>
           <TelemetryStage3D
             data={platformBreakdown}
             activePlatform={platformFilter}
-            onSelectPlatform={setPlatformFilter}
+            onSelectPlatform={(plat) => {
+              setPlatformFilter(plat);
+            }}
           />
-        </div>
-      </section>
-
-      {/* High-Density Invoice Ledger + Receipt X-Ray */}
+        </section>
+      ) : (
       <section className="border border-[#e4ddd0] bg-white">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e4ddd0] px-4 py-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <h2 className="font-mono text-xs font-semibold uppercase tracking-widest text-[#181615]">
-              Invoice Ledger ({filteredOrders.length})
-            </h2>
-
-            <div className="flex items-center border border-[#e4ddd0] bg-[#faf8f4] p-0.5">
-              {(["all", "blinkit", "zepto", "swiggy"] as const).map((plat) => {
-                const active = platformFilter === plat;
-                return (
-                  <button
-                    key={plat}
-                    type="button"
-                    onClick={() => setPlatformFilter(plat)}
-                    className={`relative px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider transition-colors ${
-                      active
-                        ? "font-semibold text-white"
-                        : "text-[#78716c] hover:text-[#181615]"
-                    }`}
-                  >
-                    {active && (
-                      <motion.span
-                        layoutId="ledger-platform-tab"
-                        transition={{
-                          type: "spring",
-                          stiffness: 500,
-                          damping: 36,
-                        }}
-                        className="absolute inset-0 bg-[#047857]"
-                      />
-                    )}
-                    <span className="relative z-10">{plat}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex items-center border border-[#e4ddd0] bg-[#faf8f4] p-0.5">
-              {(
-                [
-                  ["all", "All"],
-                  ["verified", "Verified"],
-                  ["review", "Flagged"],
-                ] as const
-              ).map(([statusKey, label]) => {
-                const active = statusFilter === statusKey;
-                return (
-                  <button
-                    key={statusKey}
-                    type="button"
-                    onClick={() => setStatusFilter(statusKey)}
-                    className={`px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider transition-colors ${
-                      active
-                        ? "bg-white font-semibold text-[#181615]"
-                        : "text-[#78716c] hover:text-[#181615]"
-                    }`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
+          <div className="flex items-center border border-[#e4ddd0] bg-[#faf8f4] p-0.5">
+            {(["all", "blinkit", "zepto", "swiggy"] as const).map((plat) => {
+              const active = platformFilter === plat;
+              return (
+                <button
+                  key={plat}
+                  type="button"
+                  onClick={() => setPlatformFilter(plat)}
+                  className={`relative px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider transition-colors ${
+                    active
+                      ? "font-semibold text-white"
+                      : "text-[#78716c] hover:text-[#181615]"
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="ledger-platform-tab"
+                      transition={{
+                        type: "spring",
+                        stiffness: 500,
+                        damping: 36,
+                      }}
+                      className="absolute inset-0 bg-[#047857]"
+                    />
+                  )}
+                  <span className="relative z-10">{plat}</span>
+                </button>
+              );
+            })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Sort orders"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortKey)}
-              className="border border-[#e4ddd0] bg-[#faf8f4] px-2.5 py-1 font-mono text-xs text-[#181615] focus:border-[#047857] focus:outline-none"
-            >
-              <option value="newest">Sort: Newest</option>
-              <option value="spend">Sort: Highest Total</option>
-              <option value="fees">Sort: Highest Fees</option>
-            </select>
-
-            <div className="relative w-full sm:w-56">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#78716c]" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter Order ID or item..."
-                className="w-full border border-[#e4ddd0] bg-[#faf8f4] py-1 pl-8 pr-2.5 font-mono text-xs text-[#181615] placeholder:text-[#78716c] focus:border-[#047857] focus:outline-none"
-              />
-            </div>
+          <div className="relative w-full sm:w-64">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#78716c]" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search order ID or item..."
+              className="w-full border border-[#e4ddd0] bg-[#faf8f4] py-1 pl-8 pr-2.5 font-mono text-xs text-[#181615] placeholder:text-[#78716c] focus:border-[#047857] focus:outline-none"
+            />
           </div>
         </div>
 
@@ -698,6 +604,9 @@ export default function OverviewPage() {
           </table>
         </div>
       </section>
+      )}
+        </>
+      )}
     </div>
   );
 }

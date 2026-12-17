@@ -3,6 +3,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
@@ -86,3 +88,60 @@ def test_missing_order_date_or_grand_total_flags_review() -> None:
     is_valid, _ = validate_order(order_no_total)
     assert is_valid is True
     assert order_no_total.needs_review is True
+
+
+def test_upload_rejects_non_pdf_and_oversized_files(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fastapi.testclient import TestClient
+
+    import db
+    import main
+
+    monkeypatch.setenv("DB_PATH", ":memory:")
+    db.reset_memory_connection()
+    db.init_db()
+
+    with TestClient(main.app) as client:
+        bad_resp = client.post(
+            "/upload",
+            files={"file": ("not_a_pdf.txt", b"hello world", "text/plain")},
+        )
+        assert bad_resp.status_code == 400
+        assert "Invalid PDF" in bad_resp.json()["detail"]
+
+        monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 32)
+        big_resp = client.post(
+            "/upload",
+            files={"file": ("big.pdf", b"%PDF-1.4 " + b"A" * 64, "application/pdf")},
+        )
+        assert big_resp.status_code == 413
+
+    db.reset_memory_connection()
+
+
+def test_extract_pdf_content_opens_pdf_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import pdfplumber
+    from PIL import Image, ImageDraw
+    from parsers import common
+
+    img = Image.new("RGB", (900, 300), "white")
+    draw = ImageDraw.Draw(img)
+    draw.text((30, 40), "Blinkit Tax Invoice Order Id: BLK-900", fill="black", font_size=26)
+    pdf_path = tmp_path / "once.pdf"
+    img.save(pdf_path, "PDF")
+
+    open_calls = 0
+    real_open = pdfplumber.open
+
+    def counting_open(*args, **kwargs):
+        nonlocal open_calls
+        open_calls += 1
+        return real_open(*args, **kwargs)
+
+    monkeypatch.setattr(pdfplumber, "open", counting_open)
+    text, _tables = common.extract_pdf_content(str(pdf_path), "")
+    assert open_calls == 1
+    assert "blinkit" in text.lower()

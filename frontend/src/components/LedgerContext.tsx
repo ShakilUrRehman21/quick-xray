@@ -8,16 +8,25 @@ import {
   useState,
 } from "react";
 import {
+  fetchInflationStats,
+  fetchMonthlyFees,
   fetchOrders,
   fetchOverviewStats,
   resetAllOrders,
   seedDemoOrders,
 } from "@/lib/api";
-import type { OverviewStats, ParsedOrder } from "@/lib/types";
+import type {
+  InflationItem,
+  MonthlyFeeStat,
+  OverviewStats,
+  ParsedOrder,
+} from "@/lib/types";
 
 interface LedgerContextValue {
   stats: OverviewStats | null;
   orders: ParsedOrder[];
+  monthlyFees: MonthlyFeeStat[];
+  inflationItems: InflationItem[];
   loading: boolean;
   seeding: boolean;
   apiOnline: boolean | null;
@@ -36,6 +45,8 @@ const LedgerContext = createContext<LedgerContextValue | null>(null);
 export function LedgerProvider({ children }: { children: React.ReactNode }) {
   const [stats, setStats] = useState<OverviewStats | null>(null);
   const [orders, setOrders] = useState<ParsedOrder[]>([]);
+  const [monthlyFees, setMonthlyFees] = useState<MonthlyFeeStat[]>([]);
+  const [inflationItems, setInflationItems] = useState<InflationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
@@ -45,12 +56,17 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
-      const [overviewData, ordersData] = await Promise.all([
-        fetchOverviewStats(),
-        fetchOrders(),
-      ]);
+      const [overviewData, ordersData, feesData, inflationData] =
+        await Promise.all([
+          fetchOverviewStats(),
+          fetchOrders(),
+          fetchMonthlyFees(),
+          fetchInflationStats(),
+        ]);
       setStats(overviewData);
       setOrders(ordersData);
+      setMonthlyFees(feesData);
+      setInflationItems(inflationData);
       setApiOnline(true);
       setError(null);
     } catch (err) {
@@ -67,11 +83,18 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    void Promise.all([fetchOverviewStats(), fetchOrders()])
-      .then(([overviewData, ordersData]) => {
+    void Promise.all([
+      fetchOverviewStats(),
+      fetchOrders(),
+      fetchMonthlyFees(),
+      fetchInflationStats(),
+    ])
+      .then(([overviewData, ordersData, feesData, inflationData]) => {
         if (!active) return;
         setStats(overviewData);
         setOrders(ordersData);
+        setMonthlyFees(feesData);
+        setInflationItems(inflationData);
         setApiOnline(true);
         setError(null);
       })
@@ -137,6 +160,8 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
       value={{
         stats,
         orders,
+        monthlyFees,
+        inflationItems,
         loading,
         seeding,
         apiOnline,

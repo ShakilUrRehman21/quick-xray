@@ -370,3 +370,76 @@ def test_patch_order_review_updates_fees_and_clears_flag() -> None:
         assert overview["needs_review_count"] == 0
         assert overview["total_hidden_fees"] == 149.0
         assert overview["total_spend"] == 497.0
+
+
+def test_inflation_normalizes_pack_sizes_and_requires_distinct_orders() -> None:
+    # Two rows in the same order for "oats" should NOT count as 2 purchases
+    same_order = ParsedOrder(
+        order_id="ORD-SAME",
+        platform="blinkit",
+        order_date=datetime(2025, 10, 1, 10, 0, tzinfo=timezone.utc),
+        subtotal=100.0,
+        grand_total=100.0,
+        file_hash="hash-same",
+        line_items=[
+            LineItem(
+                raw_name="Rolled Oats 500 g",
+                canonical_name=normalize_item_name("Rolled Oats 500 g"),
+                quantity=1.0,
+                unit_price=50.0,
+                total_price=50.0,
+            ),
+            LineItem(
+                raw_name="Rolled Oats 500 g",
+                canonical_name=normalize_item_name("Rolled Oats 500 g"),
+                quantity=1.0,
+                unit_price=50.0,
+                total_price=50.0,
+            ),
+        ],
+    )
+    # Milk bought as 500 ml (₹27 => ₹54/L) then 1 L (₹54 => ₹54/L) => 0% real drift
+    milk_small = ParsedOrder(
+        order_id="ORD-M1",
+        platform="blinkit",
+        order_date=datetime(2025, 10, 5, 10, 0, tzinfo=timezone.utc),
+        subtotal=27.0,
+        grand_total=27.0,
+        file_hash="hash-m1",
+        line_items=[
+            LineItem(
+                raw_name="Amul Taaza Toned Milk 500 ml",
+                canonical_name=normalize_item_name("Amul Taaza Toned Milk 500 ml"),
+                quantity=1.0,
+                unit_price=27.0,
+                total_price=27.0,
+            )
+        ],
+    )
+    milk_large = ParsedOrder(
+        order_id="ORD-M2",
+        platform="zepto",
+        order_date=datetime(2025, 11, 5, 10, 0, tzinfo=timezone.utc),
+        subtotal=54.0,
+        grand_total=54.0,
+        file_hash="hash-m2",
+        line_items=[
+            LineItem(
+                raw_name="Amul Taaza Toned Milk 1 L",
+                canonical_name=normalize_item_name("Amul Taaza Toned Milk 1 L"),
+                quantity=1.0,
+                unit_price=54.0,
+                total_price=54.0,
+            )
+        ],
+    )
+    for o in (same_order, milk_small, milk_large):
+        db.insert_order(o)
+
+    with TestClient(main.app) as client:
+        data = client.get("/stats/inflation").json()
+
+    items = {i["canonical_name"]: i for i in data}
+    assert "rolled oats" not in items
+    assert items["amul taaza toned milk"]["comparable_unit"] == "L"
+    assert items["amul taaza toned milk"]["pct_change"] == 0.0

@@ -10,6 +10,7 @@ from typing import AsyncIterator
 import duckdb
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
 
 from analytics import get_inflation_stats, get_monthly_fee_stats, get_overview_stats
 from db import (
@@ -61,19 +62,10 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.post("/upload", response_model=UploadResponse)
-async def upload_invoice(file: UploadFile = File(...)) -> UploadResponse:
-    content = await file.read()
-    if not content:
-        raise HTTPException(status_code=400, detail="Uploaded file is empty")
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 
-    file_hash = hashlib.sha256(content).hexdigest()
-    if file_hash_exists(file_hash):
-        raise HTTPException(
-            status_code=409,
-            detail=f"Duplicate invoice: file_hash {file_hash} already exists",
-        )
 
+def _process_pdf_upload(content: bytes, file_hash: str) -> UploadResponse:
     tmp_path: str | None = None
     try:
         with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
@@ -107,11 +99,41 @@ async def upload_invoice(file: UploadFile = File(...)) -> UploadResponse:
             os.remove(tmp_path)
 
 
+@app.post("/upload", response_model=UploadResponse)
+async def upload_invoice(file: UploadFile = File(...)) -> UploadResponse:
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty")
+
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Uploaded file exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit",
+        )
+
+    if not content.lstrip().startswith(b"%PDF-"):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid PDF file: missing %PDF- header",
+        )
+
+    file_hash = hashlib.sha256(content).hexdigest()
+    if file_hash_exists(file_hash):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Duplicate invoice: file_hash {file_hash} already exists",
+        )
+
+    return await run_in_threadpool(_process_pdf_upload, content, file_hash)
+
+
 @app.get("/orders", response_model=list[ParsedOrder])
 def list_orders(
     needs_review: bool | None = Query(default=None),
+    limit: int | None = Query(default=None, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
 ) -> list[ParsedOrder]:
-    return get_orders(needs_review=needs_review)
+    return get_orders(needs_review=needs_review, limit=limit, offset=offset)
 
 
 @app.patch("/orders/{order_id}/review")

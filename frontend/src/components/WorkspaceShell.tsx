@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import {
   AlertTriangle,
   BarChart3,
-  Database,
   LayoutGrid,
   Search,
   Trash2,
@@ -16,20 +15,19 @@ import { motion } from "motion/react";
 import { CommandPalette } from "@/components/CommandPalette";
 import { useLedger } from "@/components/LedgerContext";
 import { UploadDrawer } from "@/components/UploadDrawer";
-import { formatINR } from "@/lib/format";
 
 const NAV_ITEMS = [
   { href: "/", label: "Overview", spec: "01", icon: LayoutGrid },
-  { href: "/fees", label: "Hidden Fees", spec: "02", icon: BarChart3 },
-  { href: "/inflation", label: "Inflation", spec: "03", icon: TrendingUp },
-  { href: "/review", label: "Review Queue", spec: "04", icon: AlertTriangle },
+  { href: "/fees", label: "Extra Fees", spec: "02", icon: BarChart3 },
+  { href: "/inflation", label: "Price Changes", spec: "03", icon: TrendingUp },
+  { href: "/review", label: "Needs Review", spec: "04", icon: AlertTriangle },
 ] as const;
 
 const ROUTE_TITLES: Record<string, string> = {
-  "/": "TERMINAL / OVERVIEW & 3D TELEMETRY",
-  "/fees": "TERMINAL / HIDDEN FEE X-RAY",
-  "/inflation": "TERMINAL / PERSONAL INFLATION",
-  "/review": "TERMINAL / RECONCILIATION QUEUE",
+  "/": "Overview",
+  "/fees": "Extra Fees",
+  "/inflation": "Price Changes",
+  "/review": "Needs Review",
 };
 
 export function WorkspaceShell({ children }: { children: React.ReactNode }) {
@@ -41,7 +39,6 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
     apiOnline,
     setUploadOpen,
     setCommandOpen,
-    seedDemo,
     resetDemo,
   } = useLedger();
 
@@ -64,13 +61,13 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
               </span>
             </div>
             <span className="border border-[#e4ddd0] bg-[#faf8f4] px-1.5 py-0.5 font-mono text-[10px] text-[#78716c]">
-              3D / DUCKDB
+              LOCAL
             </span>
           </Link>
 
           <div className="px-3 py-5">
             <p className="px-2 pb-2 font-mono text-[10px] font-semibold uppercase tracking-widest text-[#78716c]">
-              Telemetry Views
+              Menu
             </p>
             <nav aria-label="Sidebar navigation" className="space-y-1">
               {NAV_ITEMS.map((item) => {
@@ -116,59 +113,20 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
                       >
                         {needsReviewCount}
                       </span>
-                    ) : (
-                      <span className="font-mono text-[10px] text-[#78716c]">
-                        {item.spec}
-                      </span>
-                    )}
+                    ) : null}
                   </Link>
                 );
               })}
             </nav>
           </div>
 
-          <div className="mx-3 border-t border-[#e4ddd0] pt-5">
-            <p className="px-2 pb-2.5 font-mono text-[10px] font-semibold uppercase tracking-widest text-[#78716c]">
-              Ingestion &amp; Sandbox
-            </p>
-            <div className="space-y-2 px-2">
-              <button
-                type="button"
-                onClick={() => setUploadOpen(true)}
-                className="flex w-full items-center justify-center gap-2 border border-[#047857] bg-[#047857] px-3 py-2 font-mono text-xs font-semibold uppercase tracking-wider text-white transition-colors hover:bg-[#065f46]"
-              >
-                <Upload className="h-3.5 w-3.5" />
-                Upload PDFs
-              </button>
-              <button
-                type="button"
-                disabled={seeding}
-                onClick={() => void seedDemo()}
-                className="flex w-full items-center justify-center gap-2 border border-[#e4ddd0] bg-[#faf8f4] px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-[#181615] transition-colors hover:border-[#181615] disabled:opacity-50"
-              >
-                <Database className="h-3.5 w-3.5 text-[#047857]" />
-                {seeding ? "Loading..." : "Load Sample Data"}
-              </button>
-              {orders.length > 0 && (
-                <button
-                  type="button"
-                  disabled={seeding}
-                  onClick={() => void resetDemo()}
-                  className="flex w-full items-center justify-center gap-2 border border-[#e4ddd0] bg-transparent px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-[#78716c] transition-colors hover:border-[#C2410C] hover:text-[#C2410C] disabled:opacity-50"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Clear Ledger
-                </button>
-              )}
-            </div>
-          </div>
         </div>
 
-        {/* Live Telemetry Pulse Footer */}
-        <div className="border-t border-[#e4ddd0] bg-[#faf8f4] p-4 space-y-3">
+        {/* Minimal Connection Status Footer */}
+        <div className="border-t border-[#e4ddd0] bg-[#faf8f4] px-4 py-3">
           <div className="flex items-center justify-between">
             <span className="font-mono text-[10px] uppercase tracking-widest text-[#78716c]">
-              Engine Link
+              Backend
             </span>
             <span
               className={`inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider ${
@@ -182,35 +140,18 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
               <span
                 className={`h-1.5 w-1.5 ${
                   apiOnline
-                    ? "bg-[#047857] animate-pulse"
+                    ? "bg-[#047857]"
                     : apiOnline === false
                     ? "bg-[#C2410C]"
                     : "bg-[#78716c]"
                 }`}
               />
-              {apiOnline ? "Live" : apiOnline === false ? "Offline" : "Sync"}
+              {apiOnline
+                ? "Connected"
+                : apiOnline === false
+                ? "Offline"
+                : "Checking"}
             </span>
-          </div>
-
-          <div className="border border-[#e4ddd0] bg-white p-3">
-            <div className="flex justify-between font-mono text-[10px] uppercase text-[#78716c]">
-              <span>Fee Drain</span>
-              <span className="font-semibold text-[#C2410C] tabular-nums">
-                {stats ? `${stats.hidden_fee_pct.toFixed(1)}%` : "0.0%"}
-              </span>
-            </div>
-            <div className="mt-1.5 h-1.5 w-full bg-[#f2ede4]">
-              <div
-                className="h-full bg-[#C2410C] transition-all duration-300"
-                style={{
-                  width: `${Math.min(100, stats?.hidden_fee_pct ?? 0)}%`,
-                }}
-              />
-            </div>
-            <div className="mt-2.5 flex justify-between font-mono text-[11px] text-[#181615] tabular-nums">
-              <span>{stats?.total_orders ?? 0} orders</span>
-              <span>{stats ? formatINR(stats.total_spend) : "₹0.00"}</span>
-            </div>
           </div>
         </div>
       </aside>
@@ -237,22 +178,35 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={() => setCommandOpen(true)}
-                className="inline-flex items-center gap-2 border border-[#e4ddd0] bg-[#faf8f4] px-3 py-1.5 font-mono text-xs text-[#78716c] transition-colors hover:border-[#181615] hover:text-[#181615]"
+                className="inline-flex items-center gap-2 border border-[#e4ddd0] bg-[#faf8f4] px-2.5 py-1.5 font-mono text-xs text-[#78716c] transition-colors hover:border-[#181615] hover:text-[#181615]"
               >
                 <Search className="h-3.5 w-3.5 text-[#78716c]" />
-                <span className="hidden sm:inline">Command Palette</span>
+                <span className="hidden sm:inline">Search</span>
                 <kbd className="border border-[#e4ddd0] bg-white px-1.5 py-0.5 font-mono text-[10px] text-[#78716c]">
                   Ctrl+K
                 </kbd>
               </button>
 
+              {orders.length > 0 && (
+                <button
+                  type="button"
+                  disabled={seeding}
+                  title="Clear all receipts"
+                  onClick={() => void resetDemo()}
+                  className="inline-flex items-center gap-1.5 border border-[#e4ddd0] bg-white px-2.5 py-1.5 font-mono text-xs uppercase tracking-wider text-[#78716c] transition-colors hover:border-[#C2410C] hover:text-[#C2410C] disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Reset</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => setUploadOpen(true)}
-                className="inline-flex items-center gap-1.5 border border-[#047857] bg-[#047857] px-3 py-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-white hover:bg-[#065f46] lg:hidden"
+                className="inline-flex items-center gap-1.5 border border-[#047857] bg-[#047857] px-3 py-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-white transition-colors hover:bg-[#065f46]"
               >
                 <Upload className="h-3.5 w-3.5" />
-                Upload
+                Upload PDFs
               </button>
             </div>
           </div>

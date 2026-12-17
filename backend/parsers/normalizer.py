@@ -14,6 +14,14 @@ _PACK_SIZE_RE = re.compile(
     re.IGNORECASE | re.VERBOSE,
 )
 
+_UNIT_EXTRACT_RE = re.compile(
+    r"""
+    (?:pack|set|combo|box)\s+of\s+(?P<pack_count>\d+)
+    |(?P<qty>\d+(?:\.\d+)?)\s*(?P<unit>ml|l|ltr|litre|litres|liter|liters|mg|kg|kgs|g|gm|gms|gram|grams|pcs|pc|pieces|piece|units|unit)\b
+    """,
+    re.IGNORECASE | re.VERBOSE,
+)
+
 _EMPTY_BRACKETS_RE = re.compile(r"\(\s*[,/-]*\s*\)|\[\s*[,/-]*\s*\]")
 _MULTI_SPACE_RE = re.compile(r"\s+")
 
@@ -26,3 +34,31 @@ def normalize_item_name(raw_name: str) -> str:
     cleaned = re.sub(r"\s*,\s*", " ", cleaned)
     cleaned = _MULTI_SPACE_RE.sub(" ", cleaned).strip(" -,:.")
     return cleaned
+
+
+def extract_pack_unit(raw_name: str) -> tuple[float, str]:
+    """Extract normalized pack size in standard base units (L, kg, pc, or unit)."""
+    match = _UNIT_EXTRACT_RE.search(raw_name)
+    if not match:
+        return 1.0, "unit"
+
+    if match.group("pack_count"):
+        count = float(match.group("pack_count"))
+        return (count if count > 0 else 1.0), "pc"
+
+    qty = float(match.group("qty"))
+    if qty <= 0:
+        return 1.0, "unit"
+
+    unit = match.group("unit").lower()
+    if unit == "ml":
+        return qty / 1000.0, "L"
+    if unit in ("l", "ltr", "liter", "liters", "litre", "litres"):
+        return qty, "L"
+    if unit == "mg":
+        return qty / 1_000_000.0, "kg"
+    if unit in ("g", "gm", "gms", "gram", "grams"):
+        return qty / 1000.0, "kg"
+    if unit in ("kg", "kgs"):
+        return qty, "kg"
+    return qty, "pc"
