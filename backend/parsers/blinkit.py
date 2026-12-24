@@ -17,5 +17,5 @@ class BlinkitParser(BaseParser):
         lower = text.lower()
         return any(marker in lower for marker in ("blinkit", "blink commerce", "grofers"))
 
-    def parse(self, pdf_path: str, text: str) -> ParsedOrder:
-        return build_parsed_order(self.platform, "BLINKIT", pdf_path, text)
+    def parse(self, pdf_path: str, text: str, tables: list | None = None) -> ParsedOrder:
+        return build_parsed_order(self.platform, "BLINKIT", pdf_path, text, tables)

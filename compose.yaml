@@ -1,0 +1,11 @@
+# Local-only backend. Run the Next.js frontend separately.
+services:
+  api:
+    build: ./backend
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - quick_xray_data:/data
+    restart: unless-stopped
+volumes:
+  quick_xray_data:

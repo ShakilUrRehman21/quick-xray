@@ -16,10 +16,11 @@ def get_overview_stats(
         row = db.execute(
             """
             SELECT
-                COALESCE(SUM(grand_total), 0.0) AS total_spend,
+                COALESCE(SUM(grand_total) FILTER (WHERE NOT needs_review), 0.0) AS total_spend,
                 COUNT(*) AS total_orders,
-                COALESCE(SUM(handling_fee + delivery_fee + surge_fee), 0.0) AS total_hidden_fees,
-                COALESCE(SUM(CASE WHEN needs_review THEN 1 ELSE 0 END), 0) AS needs_review_count
+                COALESCE(SUM(handling_fee + delivery_fee + surge_fee) FILTER (WHERE NOT needs_review), 0.0) AS total_hidden_fees,
+                COALESCE(SUM(CASE WHEN needs_review THEN 1 ELSE 0 END), 0) AS needs_review_count,
+                COUNT(*) FILTER (WHERE starts_with(file_hash, 'demo-')) AS demo_count
             FROM orders
             """
         ).fetchone()
@@ -38,6 +39,7 @@ def get_overview_stats(
         "total_hidden_fees": total_hidden_fees,
         "hidden_fee_pct": hidden_fee_pct,
         "needs_review_count": needs_review_count,
+        "demo_count": int(row[4]) if row else 0,
     }
 
 
@@ -55,6 +57,7 @@ def get_monthly_fee_stats(
                 ROUND(COALESCE(SUM(surge_fee), 0.0), 2) AS surge_fee,
                 ROUND(COALESCE(SUM(discount), 0.0), 2) AS discount
             FROM orders
+            WHERE NOT needs_review
             GROUP BY strftime(order_date, '%Y-%m'), platform
             ORDER BY month ASC, platform ASC
             """
@@ -73,88 +76,67 @@ def get_monthly_fee_stats(
     ]
 
 
-def get_inflation_stats(
-    conn: duckdb.DuckDBPyConnection | None = None,
-) -> list[dict[str, Any]]:
+def get_platform_stats(conn: duckdb.DuckDBPyConnection | None = None) -> list[dict[str, Any]]:
+    """Verified financial aggregates independent of receipt pagination."""
     with get_connection(conn) as db:
-        rows = db.execute(
-            """
-            SELECT
-                li.canonical_name,
-                li.raw_name,
-                o.order_date,
-                o.platform,
-                li.unit_price
-            FROM line_items li
-            JOIN orders o ON li.order_id = o.order_id
-            WHERE li.canonical_name IN (
-                SELECT canonical_name
-                FROM line_items
-                GROUP BY canonical_name
-                HAVING COUNT(DISTINCT order_id) >= 2
-            )
-            ORDER BY li.canonical_name ASC, o.order_date ASC, o.order_id ASC
-            """
-        ).fetchall()
+        rows = db.execute("""
+            SELECT platform, COUNT(*), SUM(grand_total), SUM(handling_fee),
+                   SUM(delivery_fee), SUM(surge_fee), SUM(discount)
+            FROM orders WHERE NOT needs_review GROUP BY platform ORDER BY platform
+        """).fetchall()
+    keys = ("platform", "count", "spend", "handling", "delivery", "surge", "discount")
+    return [dict(zip(keys, (row[0], row[1], *(round(float(x), 2) for x in row[2:])))) for row in rows]
 
-    grouped: dict[str, list[tuple[Any, str, float, str]]] = defaultdict(list)
-    for canonical_name, raw_name, order_date, platform, unit_price in rows:
-        grouped[str(canonical_name)].append(
-            (order_date, str(platform), float(unit_price), str(raw_name))
-        )
 
-    results: list[dict[str, Any]] = []
-    for canonical_name, entries in grouped.items():
-        first_price = entries[0][2]
-        latest_price = entries[-1][2]
+def get_inflation_stats(conn: duckdb.DuckDBPyConnection | None = None) -> list[dict[str, Any]]:
+    with get_connection(conn) as db:
+        rows = db.execute("""
+            SELECT li.canonical_name, li.raw_name, o.order_date, o.platform,
+                   li.total_price, li.quantity, o.order_id
+            FROM line_items li JOIN orders o ON li.order_id = o.order_id
+            WHERE NOT o.needs_review AND li.quantity > 0 AND li.total_price > 0
+                AND li.canonical_name <> ''
+            ORDER BY li.canonical_name, o.order_date, o.order_id, li.id
+        """).fetchall()
 
-        parsed_units = [extract_pack_unit(e[3]) for e in entries]
-        base_units = {u[1] for u in parsed_units}
-        comparable_unit = (
-            next(iter(base_units))
-            if len(base_units) == 1 and "unit" not in base_units
-            else "unit"
-        )
+    grouped = defaultdict(list)
+    for name, raw, date, platform, price, qty, order_id in rows:
+        size, unit = extract_pack_unit(raw)
+        grouped[name].append((date, platform, price, qty, order_id, size, unit))
 
-        if comparable_unit != "unit":
-            comparable_prices = [
-                e[2] / u[0] for e, u in zip(entries, parsed_units)
-            ]
-        else:
-            comparable_prices = [e[2] for e in entries]
-
-        first_comp = comparable_prices[0]
-        latest_comp = comparable_prices[-1]
-        pct_change = (
-            round(((latest_comp - first_comp) / first_comp) * 100.0, 2)
-            if first_comp > 0
-            else 0.0
-        )
-
-        cheapest_idx = min(
-            range(len(entries)), key=lambda idx: comparable_prices[idx]
-        )
-
-        results.append(
-            {
-                "canonical_name": canonical_name,
-                "purchase_count": len(entries),
-                "first_unit_price": round(first_price, 2),
-                "latest_unit_price": round(latest_price, 2),
-                "pct_change": pct_change,
-                "comparable_unit": comparable_unit,
-                "cheapest_platform": entries[cheapest_idx][1],
-                "history": [
-                    {
-                        "date": entry[0].isoformat()
-                        if hasattr(entry[0], "isoformat")
-                        else str(entry[0]),
-                        "platform": entry[1],
-                        "unit_price": round(entry[2], 2),
-                    }
-                    for entry in entries
-                ],
-            }
-        )
-
+    results = []
+    for name, entries in grouped.items():
+        units = {e[6] for e in entries}
+        # Do not compare ambiguous or incompatible pack units.
+        if len(units) != 1:
+            continue
+        unit = next(iter(units))
+        purchases = {}
+        for date, platform, price, qty, order_id, size, _ in entries:
+            previous = purchases.get(order_id, (date, platform, 0.0, 0.0))
+            purchases[order_id] = (date, platform, previous[2] + price, previous[3] + size * qty)
+        if len(purchases) < 2:
+            continue
+        history = [(date, platform, total / amount) for date, platform, total, amount in purchases.values()]
+        first, latest = history[0][2], history[-1][2]
+        results.append({
+            "canonical_name": name,
+            "purchase_count": len(history),
+            "first_unit_price": round(first, 2),
+            "latest_unit_price": round(latest, 2),
+            "pct_change": round((latest - first) / first * 100, 2),
+            "comparable_unit": unit,
+            "cheapest_platform": min(history, key=lambda p: p[2])[1],
+            "history": [{"date": date.isoformat(), "platform": platform,
+                         "unit_price": round(price, 2)} for date, platform, price in history],
+        })
     return results
+
+def get_monthly_spend(conn: duckdb.DuckDBPyConnection | None = None) -> list[dict[str, Any]]:
+    with get_connection(conn) as db:
+        rows = db.execute("""
+            SELECT strftime(order_date, '%Y-%m'), SUM(grand_total),
+                   SUM(handling_fee + delivery_fee + surge_fee), COUNT(*)
+            FROM orders WHERE NOT needs_review GROUP BY 1 ORDER BY 1
+        """).fetchall()
+    return [{"month": row[0], "spend": round(row[1], 2), "fees": round(row[2], 2), "count": row[3]} for row in rows]

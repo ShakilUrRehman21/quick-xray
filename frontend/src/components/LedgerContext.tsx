@@ -10,22 +10,28 @@ import {
 import {
   fetchInflationStats,
   fetchMonthlyFees,
-  fetchOrders,
+  fetchMonthlySpend,
+  fetchPlatformStats,
   fetchOverviewStats,
-  resetAllOrders,
+  resetDemoOrders,
   seedDemoOrders,
 } from "@/lib/api";
 import type {
   InflationItem,
   MonthlyFeeStat,
+  MonthlySpend,
   OverviewStats,
-  ParsedOrder,
+  PlatformStat,
 } from "@/lib/types";
 
 interface LedgerContextValue {
   stats: OverviewStats | null;
-  orders: ParsedOrder[];
+  platforms: PlatformStat[];
+  version: number;
+  receiptQuery: string;
+  setReceiptQuery: (query: string) => void;
   monthlyFees: MonthlyFeeStat[];
+  monthlySpend: MonthlySpend[];
   inflationItems: InflationItem[];
   loading: boolean;
   seeding: boolean;
@@ -44,7 +50,10 @@ const LedgerContext = createContext<LedgerContextValue | null>(null);
 
 export function LedgerProvider({ children }: { children: React.ReactNode }) {
   const [stats, setStats] = useState<OverviewStats | null>(null);
-  const [orders, setOrders] = useState<ParsedOrder[]>([]);
+  const [platforms, setPlatforms] = useState<PlatformStat[]>([]);
+  const [version, setVersion] = useState(0);
+  const [receiptQuery, setReceiptQuery] = useState("");
+  const [monthlySpend, setMonthlySpend] = useState<MonthlySpend[]>([]);
   const [monthlyFees, setMonthlyFees] = useState<MonthlyFeeStat[]>([]);
   const [inflationItems, setInflationItems] = useState<InflationItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -56,17 +65,20 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
-      const [overviewData, ordersData, feesData, inflationData] =
+      const [overviewData, platformData, feesData, inflationData, spendData] =
         await Promise.all([
           fetchOverviewStats(),
-          fetchOrders(),
+          fetchPlatformStats(),
           fetchMonthlyFees(),
           fetchInflationStats(),
+          fetchMonthlySpend(),
         ]);
       setStats(overviewData);
-      setOrders(ordersData);
+      setPlatforms(platformData);
+      setVersion((v) => v + 1);
       setMonthlyFees(feesData);
       setInflationItems(inflationData);
+      setMonthlySpend(spendData);
       setApiOnline(true);
       setError(null);
     } catch (err) {
@@ -85,16 +97,19 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     void Promise.all([
       fetchOverviewStats(),
-      fetchOrders(),
+      fetchPlatformStats(),
       fetchMonthlyFees(),
       fetchInflationStats(),
+      fetchMonthlySpend(),
     ])
-      .then(([overviewData, ordersData, feesData, inflationData]) => {
+      .then(([overviewData, platformData, feesData, inflationData, spendData]) => {
         if (!active) return;
         setStats(overviewData);
-        setOrders(ordersData);
+        setPlatforms(platformData);
+        setVersion((v) => v + 1);
         setMonthlyFees(feesData);
         setInflationItems(inflationData);
+      setMonthlySpend(spendData);
         setApiOnline(true);
         setError(null);
       })
@@ -146,10 +161,10 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
   const resetDemo = useCallback(async () => {
     setSeeding(true);
     try {
-      await resetAllOrders();
+      await resetDemoOrders();
       await refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to clear ledger.");
+      setError(err instanceof Error ? err.message : "Failed to clear sample receipts.");
     } finally {
       setSeeding(false);
     }
@@ -159,8 +174,12 @@ export function LedgerProvider({ children }: { children: React.ReactNode }) {
     <LedgerContext.Provider
       value={{
         stats,
-        orders,
+        platforms,
+        version,
+        receiptQuery,
+        setReceiptQuery,
         monthlyFees,
+        monthlySpend,
         inflationItems,
         loading,
         seeding,

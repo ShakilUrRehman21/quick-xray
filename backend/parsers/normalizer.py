@@ -28,7 +28,8 @@ _MULTI_SPACE_RE = re.compile(r"\s+")
 
 def normalize_item_name(raw_name: str) -> str:
     """Normalize a product name by lowercasing and stripping pack sizes/weights."""
-    cleaned = raw_name.lower()
+    cleaned = raw_name.lower().replace("×", "x")
+    cleaned = re.sub(r"\b\d+\s*x\s*(?=\d)", " ", cleaned)
     cleaned = _PACK_SIZE_RE.sub(" ", cleaned)
     cleaned = _EMPTY_BRACKETS_RE.sub(" ", cleaned)
     cleaned = re.sub(r"\s*,\s*", " ", cleaned)
@@ -38,7 +39,8 @@ def normalize_item_name(raw_name: str) -> str:
 
 def extract_pack_unit(raw_name: str) -> tuple[float, str]:
     """Extract normalized pack size in standard base units (L, kg, pc, or unit)."""
-    match = _UNIT_EXTRACT_RE.search(raw_name)
+    matches = list(_UNIT_EXTRACT_RE.finditer(raw_name))
+    match = next((m for m in matches if m.group("qty")), matches[0] if matches else None)
     if not match:
         return 1.0, "unit"
 
@@ -47,6 +49,14 @@ def extract_pack_unit(raw_name: str) -> tuple[float, str]:
         return (count if count > 0 else 1.0), "pc"
 
     qty = float(match.group("qty"))
+    prefix = re.search(r"(\d+)\s*[xX×]\s*$", raw_name[:match.start()])
+    suffix = re.match(r"\s*[xX×]\s*(\d+)\b", raw_name[match.end():])
+    if prefix or suffix:
+        qty *= float((prefix or suffix).group(1))
+    else:
+        count = next((m.group("pack_count") for m in matches if m.group("pack_count")), None)
+        if count:
+            qty *= float(count)
     if qty <= 0:
         return 1.0, "unit"
 

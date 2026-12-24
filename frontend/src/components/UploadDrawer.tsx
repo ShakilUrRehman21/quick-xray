@@ -2,251 +2,70 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  CopyX,
-  FileUp,
-  Loader2,
-  X,
-} from "lucide-react";
+import { AlertCircle, CheckCircle2, Copy, FileUp, Loader2, RefreshCw, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useLedger } from "@/components/LedgerContext";
-import { uploadInvoice, type UploadOutcome } from "@/lib/api";
+import { useLedger } from "./LedgerContext";
+import { uploadInvoice } from "@/lib/api";
 import { formatINR } from "@/lib/format";
+import type { Platform } from "@/lib/types";
+import { receiptLabel } from "./Design";
 
-interface QueueRow {
-  id: string;
-  filename: string;
-  state: "uploading" | "parsed" | "duplicate" | "review" | "error";
-  detail: string;
-}
-
-export function UploadDrawer() {
-  const { uploadOpen, setUploadOpen, refresh } = useLedger();
-  const [isDragging, setIsDragging] = useState(false);
-  const [queue, setQueue] = useState<QueueRow[]>([]);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-
-  const handleFiles = async (fileList: FileList | null) => {
-    if (!fileList || fileList.length === 0) return;
-    const files = Array.from(fileList).filter(
-      (f) => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf")
-    );
-    if (files.length === 0) return;
-
-    const batch: QueueRow[] = files.map((f, i) => ({
-      id: `${Date.now()}-${i}-${f.name}`,
-      filename: f.name,
-      state: "uploading",
-      detail: "Extracting text / OCR and validating totals...",
-    }));
-
-    setQueue((prev) => [...batch, ...prev].slice(0, 15));
-
-    for (let i = 0; i < files.length; i += 1) {
-      const outcome: UploadOutcome = await uploadInvoice(files[i]);
-      const rowId = batch[i].id;
-
-      setQueue((prev) =>
-        prev.map((row) => {
-          if (row.id !== rowId) return row;
-          if (outcome.status === "parsed") {
-            return {
-              ...row,
-              state: "parsed",
-              detail: `${outcome.data.order.platform.toUpperCase()} ${outcome.data.order.order_id} (${formatINR(
-                outcome.data.order.grand_total
-              )})`,
-            };
-          }
-          if (outcome.status === "review") {
-            return {
-              ...row,
-              state: "review",
-              detail: `Flagged for review (delta ${formatINR(outcome.data.delta)})`,
-            };
-          }
-          if (outcome.status === "duplicate") {
-            return {
-              ...row,
-              state: "duplicate",
-              detail: "Duplicate SHA-256 skipped",
-            };
-          }
-          return {
-            ...row,
-            state: "error",
-            detail: outcome.message,
-          };
-        })
-      );
-    }
-
-    await refresh();
-  };
-
-  return (
-    <AnimatePresence>
-      {uploadOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end">
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setUploadOpen(false)}
-            className="fixed inset-0 bg-[#181615]/40 backdrop-blur-xs"
-          />
-
-          <motion.aside
-            initial={{ x: "100%" }}
-            animate={{ x: 0 }}
-            exit={{ x: "100%" }}
-            transition={{ type: "spring", stiffness: 420, damping: 38 }}
-            aria-label="Invoice PDF Ingestion Drawer"
-            className="relative z-10 flex h-full w-full max-w-lg flex-col border-l border-[#e4ddd0] bg-[#faf8f4] text-[#181615]"
-          >
-            <div className="flex items-center justify-between border-b border-[#e4ddd0] bg-white px-5 py-4">
-              <div>
-                <p className="font-mono text-[10px] uppercase tracking-widest text-[#78716c]">
-                  Ingestion Pipeline
-                </p>
-                <h2 className="mt-0.5 font-mono text-sm font-semibold uppercase tracking-wider text-[#181615]">
-                  Upload Invoice PDFs
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setUploadOpen(false)}
-                aria-label="Close upload drawer"
-                className="border border-[#e4ddd0] bg-[#faf8f4] p-1.5 text-[#78716c] hover:border-[#181615] hover:text-[#181615]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-5 space-y-5">
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setIsDragging(true);
-                }}
-                onDragLeave={() => setIsDragging(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setIsDragging(false);
-                  void handleFiles(e.dataTransfer.files);
-                }}
-                onClick={() => inputRef.current?.click()}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    inputRef.current?.click();
-                  }
-                }}
-                className={`flex cursor-pointer flex-col items-center justify-center border-2 border-dashed px-6 py-10 text-center transition-colors ${
-                  isDragging
-                    ? "border-[#047857] bg-[#047857]/5"
-                    : "border-[#d6cfc2] bg-white hover:border-[#047857]"
-                }`}
-              >
-                <FileUp className="h-6 w-6 text-[#047857]" strokeWidth={1.5} />
-                <p className="mt-3 text-sm font-medium text-[#181615]">
-                  Drop Blinkit, Zepto, or Swiggy PDFs here
-                </p>
-                <p className="mt-1 font-mono text-xs text-[#78716c]">
-                  Supports digital tables and scanned PDFs via RapidOCR
-                </p>
-                <input
-                  ref={inputRef}
-                  type="file"
-                  accept="application/pdf,.pdf"
-                  multiple
-                  className="hidden"
-                  onChange={(e) => {
-                    void handleFiles(e.target.files);
-                    e.target.value = "";
-                  }}
-                />
-              </div>
-
-              <div className="border border-[#e4ddd0] bg-white p-3.5 font-mono text-[11px] text-[#78716c] space-y-1">
-                <p className="font-semibold uppercase tracking-wider text-[#181615]">
-                  Pipeline Checks
-                </p>
-                <p>1. SHA-256 hash rejects duplicate invoices (HTTP 409)</p>
-                <p>2. Platform parser normalizes item names across brands</p>
-                <p>3. Validator flags mismatches greater than ₹1.00</p>
-              </div>
-
-              {queue.length > 0 && (
-                <div className="border border-[#e4ddd0] bg-white">
-                  <div className="flex items-center justify-between border-b border-[#e4ddd0] bg-[#f2ede4] px-3.5 py-2">
-                    <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#181615]">
-                      Session Log ({queue.length})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setQueue([])}
-                      className="font-mono text-[11px] uppercase tracking-wider text-[#78716c] hover:text-[#181615]"
-                    >
-                      Clear Log
-                    </button>
-                  </div>
-                  <div className="divide-y divide-[#e4ddd0]">
-                    {queue.map((item) => (
-                      <div key={item.id} className="px-3.5 py-2.5 text-xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="truncate font-mono font-medium text-[#181615]">
-                            {item.filename}
-                          </span>
-                          {item.state === "uploading" && (
-                            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#78716c]" />
-                          )}
-                          {item.state === "parsed" && (
-                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#047857]" />
-                          )}
-                          {item.state === "duplicate" && (
-                            <CopyX className="h-3.5 w-3.5 shrink-0 text-[#B45309]" />
-                          )}
-                          {(item.state === "review" ||
-                            item.state === "error") && (
-                            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#C2410C]" />
-                          )}
-                        </div>
-                        <p
-                          className={`mt-1 font-mono text-[11px] ${
-                            item.state === "parsed"
-                              ? "text-[#047857]"
-                              : item.state === "duplicate"
-                              ? "text-[#B45309]"
-                              : item.state === "review" ||
-                                item.state === "error"
-                              ? "text-[#C2410C]"
-                              : "text-[#78716c]"
-                          }`}
-                        >
-                          {item.detail}
-                        </p>
-                        {item.state === "review" && (
-                          <Link
-                            href="/review"
-                            onClick={() => setUploadOpen(false)}
-                            className="mt-1.5 inline-block border border-[#C2410C]/40 bg-[#C2410C]/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#C2410C] hover:bg-[#C2410C]/20"
-                          >
-                            Open Review Queue
-                          </Link>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </motion.aside>
-        </div>
-      )}
-    </AnimatePresence>
-  );
+type Row = {id:string;file:File;state:"waiting"|"uploading"|"parsed"|"review"|"duplicate"|"error";detail:string};
+const supportedTypes = new Set(["application/pdf", "image/png", "image/jpeg", "image/webp"]);
+const supportedExtension = /\.(pdf|png|jpe?g|webp)$/i;
+export function UploadDrawer(){
+  const {uploadOpen,setUploadOpen,refresh}=useLedger();
+  const [queue,setQueue]=useState<Row[]>([]);
+  const [drag,setDrag]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [platform,setPlatform]=useState<Platform|"auto">("auto");
+  const running=useRef(false);
+  const input=useRef<HTMLInputElement|null>(null);
+  const update=(id:string,changes:Partial<Row>)=>setQueue(prev=>prev.map(r=>r.id===id?{...r,...changes}:r));
+  async function process(rows:Row[]){
+    if(running.current||!rows.length)return;
+    running.current=true;setBusy(true);
+    try{
+      for(const row of rows){
+        if(!supportedExtension.test(row.file.name)&&!supportedTypes.has(row.file.type)){update(row.id,{state:"error",detail:"Use a PDF, PNG, JPG, JPEG or WebP receipt."});continue;}
+        if(row.file.size===0){update(row.id,{state:"error",detail:"This file is empty."});continue;}
+        if(row.file.size>15*1024*1024){update(row.id,{state:"error",detail:"File exceeds the 15 MB limit."});continue;}
+        update(row.id,{state:"uploading",detail:"Extracting and checking totals..."});
+        try{
+          const result=await uploadInvoice(row.file,platform==="auto"?undefined:platform);
+          if(result.status==="parsed"){update(row.id,{state:"parsed",detail:receiptLabel(result.data.order)+" · "+formatINR(result.data.order.grand_total)});}
+          else if(result.status==="review"){update(row.id,{state:"review",detail:result.data.order.review_reasons?.[0]??"Review the extracted receipt."});}
+          else{update(row.id,{state:result.status,detail:result.message});}
+        }catch(err){update(row.id,{state:"error",detail:err instanceof Error?err.message:"Import failed."});}
+      }
+    }finally{running.current=false;setBusy(false);await refresh();}
+  }
+  function add(files:FileList|null){
+    if(running.current||!files?.length)return;
+    const rows:Array<Row>=Array.from(files).map((file,i)=>({id:Date.now()+"-"+i+"-"+file.name,file,state:"waiting",detail:"Waiting to process"}));
+    setQueue(prev=>[...rows,...prev]);void process(rows);
+  }
+  const failed=queue.filter(r=>r.state==="error");
+  const needsReview=queue.filter(r=>r.state==="review").length;
+  return <AnimatePresence>{uploadOpen&&<div className="qx-overlay">
+    <motion.button aria-label="Close importer" className="absolute inset-0 bg-transparent cursor-default" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} onClick={()=>setUploadOpen(false)}/>
+    <motion.aside role="dialog" aria-modal="true" aria-label="Import receipts" className="qx-drawer relative" initial={{x:"100%"}} animate={{x:0}} exit={{x:"100%"}} transition={{type:"spring",stiffness:370,damping:39}}>
+      <div className="p-6 border-b border-[#dedfd5] flex items-start justify-between gap-3"><div><h2 className="text-[28px] tracking-tight font-semibold">Import receipts</h2><p className="qx-sub mt-1">Blinkit, Zepto and Swiggy receipts.</p></div><button className="qx-btn quiet !p-2" aria-label="Close" onClick={()=>setUploadOpen(false)}><X size={20}/></button></div>
+      <div className="p-6">
+        <label className="qx-field mb-4">Receipt app
+          <select className="qx-select" value={platform} disabled={busy} onChange={e=>setPlatform(e.target.value as Platform|"auto")}><option value="auto">Auto-detect</option><option value="blinkit">Blinkit</option><option value="zepto">Zepto</option><option value="swiggy">Swiggy Instamart</option></select>
+        </label>
+        <button className={"qx-drop w-full "+(drag?"drag":"")} disabled={busy} onClick={()=>input.current?.click()} onDragOver={e=>{e.preventDefault();if(!busy)setDrag(true);}} onDragLeave={()=>setDrag(false)} onDrop={e=>{e.preventDefault();setDrag(false);add(e.dataTransfer.files);}}>
+          <span className="qx-empty-icon mb-3"><FileUp size={23}/></span><span className="font-semibold">Drop receipts here or browse files</span><span className="qx-sub mt-2">PDF, PNG, JPG or WebP · up to 15 MB each</span>
+        </button>
+        <input ref={input} type="file" multiple accept="application/pdf,image/png,image/jpeg,image/webp,.pdf,.png,.jpg,.jpeg,.webp" hidden onChange={e=>{add(e.target.files);e.target.value="";}}/>
+        <p className="qx-small mt-3">Photos, screenshots and scanned PDFs use local OCR. For best results, include the whole receipt and keep the amounts clear.</p>
+        {queue.length>0&&<section className="qx-panel mt-6">
+          <div className="qx-panel-section !pb-3 flex justify-between items-center gap-2"><h2>Import queue <span className="qx-small">({queue.length})</span></h2><button className="qx-btn quiet !p-1" disabled={busy} onClick={()=>setQueue([])}>Clear history</button></div>
+          <div className="divide-y divide-[#dedfd5]">{queue.map(row=><div className="p-4 flex items-start justify-between gap-3" key={row.id}><div className="min-w-0"><div className="text-sm font-semibold truncate">{row.file.name}</div><p className="qx-small mt-1">{row.detail}</p></div>{row.state==="parsed"?<CheckCircle2 size={18} className="text-[#47725e] shrink-0"/>:row.state==="duplicate"?<Copy size={17} className="text-[#9c7638] shrink-0"/>:row.state==="uploading"?<Loader2 size={18} className="animate-spin text-[#47725e] shrink-0"/>:row.state==="waiting"?<span className="qx-small">Queued</span>:<AlertCircle size={18} className="text-[#c54e34] shrink-0"/>}</div>)}</div>
+          <div className="p-3 border-t border-[#dedfd5] flex gap-2 flex-wrap">{failed.length>0&&<button className="qx-btn" disabled={busy} onClick={()=>void process(failed)}><RefreshCw size={14}/> Retry failed</button>}{needsReview>0&&<Link href="/review" className="qx-btn primary" onClick={()=>setUploadOpen(false)}>Review {needsReview} receipt{needsReview===1?"":"s"}</Link>}</div>
+        </section>}
+      </div>
+    </motion.aside>
+  </div>}</AnimatePresence>;
 }

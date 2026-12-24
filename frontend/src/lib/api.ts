@@ -1,8 +1,11 @@
 import type {
   InflationItem,
   MonthlyFeeStat,
+  MonthlySpend,
   OverviewStats,
   ParsedOrder,
+  Platform,
+  PlatformStat,
   ReviewUpdatePayload,
   UploadResponse,
 } from "./types";
@@ -20,7 +23,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     let detail = `Request failed (${res.status})`;
     try {
       const body = (await res.json()) as { detail?: string };
-      if (body.detail) detail = body.detail;
+      if (typeof body.detail === "string") detail = body.detail;
     } catch {
       // ignore non-JSON error body
     }
@@ -33,6 +36,10 @@ export function fetchOverviewStats(): Promise<OverviewStats> {
   return requestJson<OverviewStats>("/stats/overview");
 }
 
+export function fetchMonthlySpend(): Promise<MonthlySpend[]> {
+  return requestJson<MonthlySpend[]>("/stats/spend");
+}
+
 export function fetchMonthlyFees(): Promise<MonthlyFeeStat[]> {
   return requestJson<MonthlyFeeStat[]>("/stats/fees");
 }
@@ -41,10 +48,25 @@ export function fetchInflationStats(): Promise<InflationItem[]> {
   return requestJson<InflationItem[]>("/stats/inflation");
 }
 
-export function fetchOrders(needsReview?: boolean): Promise<ParsedOrder[]> {
-  const query =
-    needsReview === undefined ? "" : `?needs_review=${String(needsReview)}`;
-  return requestJson<ParsedOrder[]>(`/orders${query}`);
+export function fetchPlatformStats(): Promise<PlatformStat[]> {
+  return requestJson<PlatformStat[]>("/stats/platforms");
+}
+
+export function fetchOrders(options: {
+  needsReview?: boolean; limit?: number; offset?: number;
+  platform?: Platform; search?: string; signal?: AbortSignal;
+} = {}): Promise<ParsedOrder[]> {
+  const params = new URLSearchParams();
+  if (options.needsReview !== undefined) params.set("needs_review", String(options.needsReview));
+  params.set("limit", String(options.limit ?? 50));
+  params.set("offset", String(options.offset ?? 0));
+  if (options.platform) params.set("platform", options.platform);
+  if (options.search) params.set("search", options.search);
+  return requestJson<ParsedOrder[]>(`/orders?${params}`, { signal: options.signal });
+}
+
+export function deleteOrder(orderId: string): Promise<{status: string}> {
+  return requestJson(`/orders/${encodeURIComponent(orderId)}`, {method: "DELETE"});
 }
 
 export type UploadOutcome =
@@ -53,20 +75,22 @@ export type UploadOutcome =
   | { status: "duplicate"; message: string }
   | { status: "error"; message: string };
 
-export async function uploadInvoice(file: File): Promise<UploadOutcome> {
+export async function uploadInvoice(file: File, platform?: Platform): Promise<UploadOutcome> {
   const formData = new FormData();
   formData.append("file", file);
 
-  const res = await fetch(`${API_BASE}/upload`, {
-    method: "POST",
-    body: formData,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/upload${platform ? "?platform=" + platform : ""}`, { method: "POST", body: formData });
+  } catch {
+    return { status: "error", message: "Could not reach the local receipt server. Retry this file." };
+  }
 
   if (res.status === 409) {
     let detail = "Duplicate invoice skipped";
     try {
       const body = (await res.json()) as { detail?: string };
-      if (body.detail) detail = body.detail;
+      if (typeof body.detail === "string") detail = body.detail;
     } catch {
       // ignore
     }
@@ -77,7 +101,7 @@ export async function uploadInvoice(file: File): Promise<UploadOutcome> {
     let detail = `Upload failed (${res.status})`;
     try {
       const body = (await res.json()) as { detail?: string };
-      if (body.detail) detail = body.detail;
+      if (typeof body.detail === "string") detail = body.detail;
     } catch {
       // ignore
     }
@@ -111,7 +135,7 @@ export function seedDemoOrders(): Promise<{ inserted: number }> {
   });
 }
 
-export function resetAllOrders(): Promise<{ status: string }> {
+export function resetDemoOrders(): Promise<{ status: string }> {
   return requestJson<{ status: string }>("/demo/reset", {
     method: "DELETE",
   });

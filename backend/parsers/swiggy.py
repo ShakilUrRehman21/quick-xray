@@ -17,5 +17,5 @@ class SwiggyParser(BaseParser):
             for marker in ("swiggy", "instamart", "bundl technologies")
         )
 
-    def parse(self, pdf_path: str, text: str) -> ParsedOrder:
-        return build_parsed_order(self.platform, "SWIGGY", pdf_path, text)
+    def parse(self, pdf_path: str, text: str, tables: list | None = None) -> ParsedOrder:
+        return build_parsed_order(self.platform, "SWIGGY", pdf_path, text, tables)

@@ -126,38 +126,6 @@ def test_parse_blinkit_grocery_receipt_with_all_fees() -> None:
     assert order.needs_review is False
 
 
-def test_image_only_pdf_uses_ocr_fallback(tmp_path: Path) -> None:
-    from PIL import Image, ImageDraw
-    from parsers.common import extract_text_from_pdf
-
-    img = Image.new("RGB", (1200, 700), "white")
-    draw = ImageDraw.Draw(img)
-    lines = [
-        "blinkit Tax Invoice",
-        "BLINK COMMERCE PRIVATE LIMITED",
-        "Order Id: 1299195773",
-        "Invoice Date: 10-Sep-2025",
-        "1. Amul Taaza Toned Milk 500 ml x 2  54.00",
-        "Handling Charge: 4.00",
-        "Delivery Charge: 15.00",
-        "Grand Total: 73.00",
-    ]
-    y = 40
-    for line in lines:
-        draw.text((40, y), line, fill="black", font_size=28)
-        y += 60
-
-    pdf_path = tmp_path / "scanned_blinkit.pdf"
-    img.save(pdf_path, "PDF")
-
-    extracted = extract_text_from_pdf(str(pdf_path))
-    parser = BlinkitParser()
-    assert parser.can_parse(extracted) is True
-    order = parser.parse(str(pdf_path), extracted)
-    assert order.platform == "blinkit"
-    assert order.order_id == "1299195773"
-
-
 def test_parse_blinkit_missing_optional_fees() -> None:
     text = (FIXTURES_DIR / "blinkit_no_surge_receipt.txt").read_text(encoding="utf-8")
     parser = BlinkitParser()
@@ -176,35 +144,3 @@ def test_parse_blinkit_missing_optional_fees() -> None:
     assert is_valid is True
     assert delta == 0.0
     assert order.needs_review is False
-
-
-def test_image_only_pdf_uses_ocr_fallback(tmp_path: Path) -> None:
-    from PIL import Image, ImageDraw
-    from parsers.common import extract_text_from_pdf
-
-    img = Image.new("RGB", (1200, 700), "white")
-    draw = ImageDraw.Draw(img)
-    lines = [
-        "blinkit Tax Invoice",
-        "BLINK COMMERCE PRIVATE LIMITED",
-        "Order Id: 1299195773",
-        "Invoice Date: 10-Sep-2025",
-        "1. Amul Taaza Toned Milk 500 ml x 2  54.00",
-        "Handling Charge: 4.00",
-        "Delivery Charge: 15.00",
-        "Grand Total: 73.00",
-    ]
-    y = 40
-    for line in lines:
-        draw.text((40, y), line, fill="black", font_size=28)
-        y += 60
-
-    pdf_path = tmp_path / "scanned_blinkit.pdf"
-    img.save(pdf_path, "PDF")
-
-    extracted = extract_text_from_pdf(str(pdf_path))
-    parser = BlinkitParser()
-    assert parser.can_parse(extracted) is True
-    order = parser.parse(str(pdf_path), extracted)
-    assert order.platform == "blinkit"
-    assert order.order_id == "1299195773"

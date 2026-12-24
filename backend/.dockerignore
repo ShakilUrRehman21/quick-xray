@@ -1,0 +1,11 @@
+# Never include local runtime data, caches, or environments in an image.
+.venv/
+__pycache__/
+**/__pycache__/
+.pytest_cache/
+*.duckdb
+*.duckdb.wal
+**/*.duckdb
+**/*.duckdb.wal
+.env*
+tests/

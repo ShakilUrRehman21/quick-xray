@@ -13,6 +13,16 @@ from parsers.blinkit import BlinkitParser  # noqa: E402
 from validator import validate_order  # noqa: E402
 
 
+def test_ocr_quantity_separator_joined_to_weight_unit():
+    from parsers.common import parse_invoice_text
+    items, *_ = parse_invoice_text("1. Amul Taaza Milk 500 mlx 1 33.00\n2. Tata Salt 1kgx 2 64.00\nBox 1 20.00")
+    assert len(items) == 2
+    assert items[0].raw_name == "Amul Taaza Milk 500 ml"
+    assert items[0].total_price == 33
+    assert items[1].raw_name == "Tata Salt 1kg"
+    assert items[1].quantity == 2
+
+
 def test_wrapped_gst_ocr_text_stitches_description_and_date() -> None:
     ocr_text = """
     blinkit Tax Invoice
@@ -108,7 +118,7 @@ def test_upload_rejects_non_pdf_and_oversized_files(
             files={"file": ("not_a_pdf.txt", b"hello world", "text/plain")},
         )
         assert bad_resp.status_code == 400
-        assert "Invalid PDF" in bad_resp.json()["detail"]
+        assert "Unsupported or invalid file" in bad_resp.json()["detail"]
 
         monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 32)
         big_resp = client.post(
@@ -145,3 +155,66 @@ def test_extract_pdf_content_opens_pdf_once(
     text, _tables = common.extract_pdf_content(str(pdf_path), "")
     assert open_calls == 1
     assert "blinkit" in text.lower()
+
+@pytest.mark.parametrize("platform,header,orderid", [
+    ("zepto", "Zepto Instant Delivery", "ZEP-MIXED"),
+    ("swiggy", "Swiggy Instamart", "SWG-MIXED"),
+])
+def test_table_receipt_extracts_footer_fees_and_discount(monkeypatch, platform, header, orderid):
+    from parsers import PARSERS, common
+    parser = next(p for p in PARSERS if p.platform == platform)
+    text = f"{header}\nOrder ID: {orderid}\nOrder Date: 10-Sep-2025\nPlatform Fee: 5.00\nDelivery Fee: 10.00\nCoupon Discount: 3.00\nGrand Total: 112.00"
+    table = [["Product Name", "Quantity", "Amount"], ["Tata Salt 1 kg", "2", "100.00"], ["Total", "", "100.00"]]
+    monkeypatch.setattr(common, "extract_pdf_content", lambda path, text: (text, [table]))
+    order = parser.parse("", text)
+    assert order.grand_total == 112
+    assert order.discount == 3
+    assert order.handling_fee == 5
+    assert order.delivery_fee == 10
+    assert len(order.line_items) == 1
+    assert validate_order(order) == (True, 0.0)
+
+
+def test_surge_delivery_and_percentages_use_correct_amount():
+    text = "Blinkit\nOrder ID: BLK-FEES\nOrder Date: 10-Sep-2025\nTata Salt 1 kg x 1 100.00\nDelivery Surge Fee: 5.00\nCoupon 10%: 10.00\nGrand Total: 95.00\nTotal Items 1"
+    order = BlinkitParser().parse("", text)
+    assert order.surge_fee == 5
+    assert order.delivery_fee == 0
+    assert order.discount == 10
+    assert order.grand_total == 95
+    assert validate_order(order) == (True, 0.0)
+
+def test_mixed_pdf_ocr_only_sparse_pages(monkeypatch):
+    from parsers import common
+    pages = ["Blinkit Order ID: BLK-MIXED Invoice Date: 10-Sep-2025", ""]
+    calls = []
+    def fake_ocr(path, indices=None):
+        calls.append(indices)
+        return "Tata Salt 1 kg x 1 28.00"
+    monkeypatch.setattr(common, "_run_ocr_on_pdf", fake_ocr)
+    result = common._resolve_sparse_pages("sample.pdf", pages)
+    assert calls == [{1}]
+    assert result.startswith("Blinkit")
+    assert "Tata Salt" in result
+
+
+@pytest.mark.parametrize("platform,header", [
+    ("zepto", "Zepto Instant Delivery"),
+    ("swiggy", "Swiggy Instamart"),
+])
+def test_ocr_flattened_item_table(platform, header):
+    from parsers import PARSERS
+    text = f"{header}\nOrder No: TEST-100\nDate: 10-Sep-2025\nProduct Quantity Rate Amount\nTata Salt 1 kg 2 28.00 56.00\nDelivery Address: 123 Example Road\nSubtotal: 56.00\nDelivery Fee: 4.00\nAmount Paid: 60.00"
+    order = next(p for p in PARSERS if p.platform == platform).parse("", text)
+    assert len(order.line_items) == 1
+    assert order.delivery_fee == 4.00
+    assert order.line_items[0].quantity == 2
+    assert validate_order(order) == (True, 0.0)
+
+
+def test_pack_unit_multipliers():
+    from parsers.normalizer import extract_pack_unit, normalize_item_name
+    assert extract_pack_unit("Milk 2 x 500 ml") == (1.0, "L")
+    assert extract_pack_unit("Milk 500 ml (Pack of 2)") == (1.0, "L")
+    assert extract_pack_unit("Milk 2" + chr(215) + "500 ml") == (1.0, "L")
+    assert normalize_item_name("Milk 2x500 ml") == "milk"

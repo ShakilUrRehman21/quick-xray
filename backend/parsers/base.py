@@ -13,5 +13,5 @@ class BaseParser(ABC):
         """Return True if this parser can handle the extracted PDF text."""
 
     @abstractmethod
-    def parse(self, pdf_path: str, text: str) -> ParsedOrder:
+    def parse(self, pdf_path: str, text: str, tables: list | None = None) -> ParsedOrder:
         """Parse the invoice PDF/text into a ParsedOrder."""

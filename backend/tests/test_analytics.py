@@ -255,9 +255,9 @@ def test_stats_overview_math() -> None:
     assert resp.status_code == 200
     data = resp.json()
     assert data["total_orders"] == 6
-    assert data["total_spend"] == 492.0
-    assert data["total_hidden_fees"] == 144.0
-    assert data["hidden_fee_pct"] == 29.27
+    assert data["total_spend"] == 397.0
+    assert data["total_hidden_fees"] == 129.0
+    assert data["hidden_fee_pct"] == 32.49
     assert data["needs_review_count"] == 1
 
 
@@ -268,7 +268,7 @@ def test_stats_fees_monthly_breakdown() -> None:
 
     assert resp.status_code == 200
     rows = resp.json()
-    assert len(rows) == 6
+    assert len(rows) == 5
     assert rows == [
         {
             "month": "2025-10",
@@ -310,14 +310,6 @@ def test_stats_fees_monthly_breakdown() -> None:
             "surge_fee": 5.0,
             "discount": 0.0,
         },
-        {
-            "month": "2025-12",
-            "platform": "swiggy",
-            "handling_fee": 5.0,
-            "delivery_fee": 10.0,
-            "surge_fee": 0.0,
-            "discount": 0.0,
-        },
     ]
 
 
@@ -332,8 +324,8 @@ def test_stats_inflation_repeat_items() -> None:
 
     milk = items["amul taaza toned milk"]
     assert milk["purchase_count"] == 4
-    assert milk["first_unit_price"] == 27.0
-    assert milk["latest_unit_price"] == 30.0
+    assert milk["first_unit_price"] == 54.0
+    assert milk["latest_unit_price"] == 60.0
     assert milk["pct_change"] == 11.11
     assert milk["cheapest_platform"] == "zepto"
     assert [h["platform"] for h in milk["history"]] == [
@@ -443,3 +435,6 @@ def test_inflation_normalizes_pack_sizes_and_requires_distinct_orders() -> None:
     assert "rolled oats" not in items
     assert items["amul taaza toned milk"]["comparable_unit"] == "L"
     assert items["amul taaza toned milk"]["pct_change"] == 0.0
+    assert items["amul taaza toned milk"]["first_unit_price"] == 54.0
+    assert items["amul taaza toned milk"]["latest_unit_price"] == 54.0
+    assert [h["unit_price"] for h in items["amul taaza toned milk"]["history"]] == [54.0, 54.0]

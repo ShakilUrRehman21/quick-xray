@@ -5,9 +5,9 @@ import { WorkspaceShell } from "@/components/WorkspaceShell";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "QUICK-XRAY | 3D Quick-Commerce Invoice Telemetry",
+  title: "Quick-XRay — Your receipt ledger",
   description:
-    "Local-first 3D financial telemetry for Blinkit, Zepto, and Swiggy Instamart invoices.",
+    "Private, local receipt intelligence for Blinkit, Zepto and Swiggy Instamart.",
 };
 
 export default function RootLayout({
@@ -17,7 +17,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="h-full antialiased">
-      <body className="min-h-full bg-[#faf8f4] text-[#181615]">
+      <body className="min-h-full">
         <MotionShell>
           <LedgerProvider>
             <WorkspaceShell>{children}</WorkspaceShell>

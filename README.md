@@ -1,131 +1,96 @@
 # Quick-XRay
 
-Local-first Indian quick-commerce invoice analyzer for **Blinkit**, **Zepto**, and **Swiggy Instamart**. Upload PDF invoices, store structured line items and fee breakdowns in DuckDB, track hidden delivery/handling/surge fees, and monitor personal unit-price inflation across platforms.
-
----
+Local-first Indian quick-commerce receipt analyzer for **Blinkit**, **Zepto**, and **Swiggy Instamart**. Upload PDFs, receipt photos, or screenshots, inspect delivery/handling/surge charges, and compare repeat-item prices across apps. Invoice processing and storage stay on your machine.
 
 ## Features
 
-- **Multi-Platform PDF Parsing**
-  - Supports Blinkit, Zepto, and Swiggy Instamart invoices via `pdfplumber` table/text extraction.
-  - Automatic local OCR fallback (`pypdfium2` + `rapidocr-onnxruntime`) for scanned or image-only PDFs.
-  - SHA-256 `file_hash` deduplication (`HTTP 409` on duplicate uploads).
-- **Arithmetic Verification & Review Queue**
-  - Validates `sum(line_items) + handling_fee + delivery_fee + surge_fee + tax - discount` against `grand_total` within `₹1.00` tolerance.
-  - Automatically flags mismatched invoices (`needs_review = true`) for manual reconciliation.
-- **Personal Inflation & Fee Analytics**
-  - Normalizes item names (stripping pack sizes, weights, and HSN codes) to track repeat purchases across platforms.
-  - DuckDB SQL endpoints for spend overview, monthly fee decomposition, and item-level price history.
-- **Swiss-Grid Financial Dashboard**
-  - High-density Next.js App Router UI with sharp borders, tabular numbers, batch drag-and-drop PDF upload, Recharts visualizations, and inline review editing.
+- Digital PDF text/tables and local RapidOCR for scans, mixed PDFs, JPEG/JPG, PNG and WebP receipt images. Image OCR handles EXIF orientation, transparent screenshots and overlapping strips of long screenshots. Incomplete digital PDFs can retry full-page OCR.
+- 15 MB per file, 60 pages per PDF, 40 megapixels or 20,000 pixels on either edge per image. SHA-256 and platform-specific receipt-number deduplication, and individual batch results. Choose a platform manually if automatic detection fails. Animated images, HEIC and other unsupported formats must be converted to a supported format first.
+- Arithmetic checks and a manual review queue with saved extraction methods and specific reasons, including uncertain numeric OCR and conflicting extraction results. Edit receipt numbers, dates, items, and amounts, then confirm against the original receipt before approving. Source files are not retained.
+- Responsive receipt-led workspace, verified-spend overview, fee breakdowns and historical fee simulator, normalized price history, and searchable review queue.
+- Verified-only spending, monthly fee, and product price analytics. Normalized prices use a consistent unit (L, kg, pc, or per item); incompatible pack units are excluded rather than compared.
+- Receipt search and server-side pagination; analytics are computed independently of displayed pages.
+- Optional sample receipts. Clear Samples removes only seeded sample data, not uploaded receipts.
 
----
+## Local quick start
 
-## Tech Stack
+Requirements: Python 3.13, Node.js and npm. No account, cloud service, or API key is needed.
 
-| Layer | Technologies |
-| --- | --- |
-| **Backend** | Python 3.13, FastAPI, Uvicorn, DuckDB, Pydantic v2, `pdfplumber`, `pypdfium2`, `rapidocr-onnxruntime` |
-| **Frontend** | Next.js (App Router), TypeScript, Tailwind CSS, Recharts, Lucide React |
-| **Testing** | `pytest`, `httpx` |
+**Windows shortcut:** After completing the backend and frontend dependency setup below, double-click `start-local.cmd` in the repository root to start both servers in separate terminal windows. Once both are ready, open http://127.0.0.1:3000 in your browser. Stop with Ctrl+C in each server window.
 
----
+### Backend
 
-## Project Structure
+From the repository root:
 
-```text
-quick-xray/
-├── backend/
-│   ├── main.py              # FastAPI app, CORS, upload, orders & analytics routes
-│   ├── db.py                # Parameterized DuckDB connection & schema helpers
-│   ├── models.py            # Pydantic v2 models (LineItem, ParsedOrder, etc.)
-│   ├── validator.py         # Arithmetic validation & needs_review flagging
-│   ├── analytics.py         # DuckDB SQL queries for overview, fees, and inflation
-│   ├── requirements.txt
-│   ├── parsers/
-│   │   ├── base.py          # Abstract BaseParser
-│   │   ├── common.py        # Shared PDF/OCR extraction & table/text parsing
-│   │   ├── normalizer.py    # Canonical item name normalization
-│   │   ├── blinkit.py       # BlinkitParser
-│   │   ├── zepto.py         # ZeptoParser
-│   │   └── swiggy.py        # SwiggyParser
-│   └── tests/
-│       ├── fixtures/
-│       ├── test_core.py
-│       ├── test_blinkit.py
-│       └── test_analytics.py
-└── frontend/
-    ├── package.json
-    └── src/
-        ├── app/
-        │   ├── page.tsx          # /          Overview + batch PDF upload
-        │   ├── fees/page.tsx     # /fees      Hidden Fee X-Ray
-        │   ├── inflation/page.tsx# /inflation Personal Inflation Tracker
-        │   └── review/page.tsx   # /review    Flagged Order Review Queue
-        ├── components/
-        │   ├── TopNav.tsx
-        │   └── PlatformBadge.tsx
-        └── lib/
-            ├── api.ts
-            ├── format.ts
-            └── types.ts
-```
-
----
-
-## Getting Started
-
-### 1. Backend (FastAPI + DuckDB)
-
-```bash
+```powershell
 cd backend
 python -m venv .venv
-# Windows:
-.venv\Scripts\activate
-# macOS/Linux:
-# source .venv/bin/activate
-
-pip install -r requirements.txt
-uvicorn main:app --host 127.0.0.1 --port 8000 --reload
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-- API runs at `http://127.0.0.1:8000` (Swagger docs at `/docs`).
-- Local database defaults to `data.duckdb` (override via `DB_PATH` environment variable).
+On macOS/Linux, activate with `source .venv/bin/activate` instead.
 
-### 2. Frontend (Next.js)
+The API is at http://127.0.0.1:8000 (Swagger: /docs). The database lives in `backend/data.duckdb` by default, independent of your working directory. Set `DB_PATH` to use another file. Back up the database only after stopping the backend.
 
-```bash
+### Frontend
+
+In a second terminal from the repository root:
+
+```powershell
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-- Dashboard runs at `http://localhost:3000`.
-- Connects to `http://localhost:8000` by default (override via `NEXT_PUBLIC_API_URL`).
+Open http://localhost:3000. The frontend defaults to http://localhost:8000; override `NEXT_PUBLIC_API_URL` only for another trusted local API.
 
----
+### Optional Docker backend
 
-## API Endpoints
+From the repository root, run `docker compose up --build`, then start the frontend as above. The backend port is published on loopback only. Its DuckDB database is stored in the named `quick_xray_data` volume. Stopping or recreating the container preserves that volume; **do not remove the volume unless you want to erase the database**.
+
+## Architecture
+
+- `backend/main.py`: FastAPI routes, upload orchestration, local request safeguards
+- `backend/db.py`: DuckDB persistence, filtered/paginated reads, review updates
+- `backend/models.py`, `validator.py`: data contracts and reconciliation
+- `backend/parsers/`: platform detection, shared PDF/OCR extraction and normalization
+- `backend/analytics.py`: verified-only financial and normalized price analytics
+- `frontend/src/app/`: Next.js overview, fees, inflation, review routes
+- `frontend/src/components/LedgerContext.tsx`: shared aggregate data
+- `frontend/src/lib/usePagedOrders.ts`: paginated receipt data and search
+
+## API
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| `GET` | `/health` | Health check |
-| `POST` | `/upload` | Upload PDF invoice, deduplicate by SHA-256, parse, validate, and store |
-| `GET` | `/orders` | List orders (optional `?needs_review=true\|false` filter) |
-| `PATCH` | `/orders/{order_id}/review` | Update fees/totals on a flagged order and clear `needs_review` |
-| `GET` | `/stats/overview` | Total spend, total orders, total hidden fees, hidden fee %, review count |
-| `GET` | `/stats/fees` | Monthly breakdown of handling, delivery, surge fees, and discounts by platform |
-| `GET` | `/stats/inflation` | Repeat-item price history, `% change`, and cheapest platform |
+| GET | /health | Local health check |
+| POST | /upload | Extract, reconcile, and store a PDF or supported image; optional platform hint |
+| GET | /orders | Paginated receipts; optional platform, search, needs_review, limit, offset |
+| PATCH | /orders/{order_id}/review | Edit totals, line items, date; revalidate before approval |
+| DELETE | /orders/{order_id} | Permanently delete one receipt |
+| GET | /stats/overview | Verified spend and fees, all receipt and review counts |
+| GET | /stats/platforms | Verified totals per platform |
+| GET | /stats/fees | Verified monthly breakdown |
+| GET | /stats/spend | Verified monthly spending totals |
+| GET | /stats/inflation | Verified normalized repeat-item price history |
+| POST | /demo/seed | Load sample records |
+| DELETE | /demo/reset | Remove only sample records |
 
----
+## Checks
 
-## Running Checks
-
-```bash
-# Backend tests (19 tests)
-pytest backend/tests/ -v
-
-# Frontend production build & TypeScript check
+```powershell
+# From repository root, using the backend virtual environment
+backend\.venv\Scripts\python.exe -m pytest backend/tests -v
 cd frontend
+npm run lint
+npx tsc --noEmit
 npm run build
 ```
+
+## Privacy and limitations
+
+Quick-XRay is a **single-user local application**, not a public SaaS. The API has no login by design. Keep both processes bound to loopback, do not expose or forward the ports, and do not serve the application publicly. The API restricts request hosts and browser origins to protect the local ledger from unintended cross-origin writes. Public hosting or a shared demo requires a separate security and storage design; do not deploy this local configuration.
+
+Receipt layouts and photo quality vary across platforms and revisions. The included fixtures and generated tests cover representative shapes, not every actual invoice. Keep the entire receipt visible, avoid blur and glare, and retain the originals to verify flagged receipts. Arithmetic agreement alone does not prove extraction accuracy. The price tracker reports observed historical prices, not a current price guarantee.

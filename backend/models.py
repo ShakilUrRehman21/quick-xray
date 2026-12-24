@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
+
+NonnegativeMoney = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 
 
 class LineItem(BaseModel):
@@ -41,6 +43,9 @@ class ParsedOrder(BaseModel):
     line_items: list[LineItem] = Field(default_factory=list)
     needs_review: bool = False
     file_hash: str
+    receipt_number: str | None = None
+    extraction_method: Literal["pdf", "ocr", "mixed", "sample", "unknown"] = "unknown"
+    review_reasons: list[str] = Field(default_factory=list)
 
 
 class UploadResponse(BaseModel):
@@ -50,12 +55,30 @@ class UploadResponse(BaseModel):
     message: str = "Order uploaded and parsed successfully"
 
 
+class ReviewLineItem(BaseModel):
+    raw_name: str = Field(min_length=1, max_length=500)
+    quantity: Annotated[float, Field(gt=0, allow_inf_nan=False)]
+    total_price: NonnegativeMoney
+
+    def to_line_item(self) -> LineItem:
+        from parsers.normalizer import normalize_item_name
+        name = self.raw_name.strip()
+        if not name:
+            raise ValueError("Item name cannot be blank")
+        return LineItem(raw_name=name, canonical_name=normalize_item_name(name),
+                        quantity=self.quantity, total_price=self.total_price,
+                        unit_price=round(self.total_price / self.quantity, 2))
+
+
 class ReviewUpdate(BaseModel):
     needs_review: bool = False
-    subtotal: float | None = None
-    handling_fee: float | None = None
-    delivery_fee: float | None = None
-    surge_fee: float | None = None
-    tax: float | None = None
-    discount: float | None = None
-    grand_total: float | None = None
+    subtotal: NonnegativeMoney | None = None
+    handling_fee: NonnegativeMoney | None = None
+    delivery_fee: NonnegativeMoney | None = None
+    surge_fee: NonnegativeMoney | None = None
+    tax: NonnegativeMoney | None = None
+    discount: NonnegativeMoney | None = None
+    grand_total: NonnegativeMoney | None = None
+    line_items: list[ReviewLineItem] | None = Field(default=None, max_length=2000)
+    order_date: datetime | None = None
+    receipt_number: str | None = Field(default=None, min_length=1, max_length=200)

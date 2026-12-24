@@ -1,308 +1,92 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Calculator, Check, CheckCircle2 } from "lucide-react";
+import { useState } from "react";
+import { AlertCircle, Check, CheckCircle2, Plus, Trash2 } from "lucide-react";
 import { useLedger } from "@/components/LedgerContext";
+import { usePagedOrders } from "@/lib/usePagedOrders";
+import { Pagination } from "@/components/Pagination";
 import { PlatformBadge } from "@/components/PlatformBadge";
-import { updateOrderReview } from "@/lib/api";
+import { EmptyState, Loading, Notice, PageHeader, receiptLabel, extractionLabel } from "@/components/Design";
+import { deleteOrder, updateOrderReview } from "@/lib/api";
 import { formatINR, formatShortDate } from "@/lib/format";
 import type { ParsedOrder } from "@/lib/types";
 
-interface DraftOrderFields {
-  subtotal: string;
-  handling_fee: string;
-  delivery_fee: string;
-  surge_fee: string;
-  tax: string;
-  discount: string;
-  grand_total: string;
-}
+const fields=[["subtotal","Items subtotal"],["handling_fee","Handling fee"],["delivery_fee","Delivery fee"],["surge_fee","Surge fee"],["tax","Tax / GST"],["discount","Discount"],["grand_total","Printed grand total"]] as const;
+type AmountField=typeof fields[number][0];
+type DraftItem={raw_name:string;quantity:string;total_price:string};
+const valid=(v:string)=>v.trim()!==""&&Number.isFinite(Number(v))&&Number(v)>=0;
 
-function toDraft(order: ParsedOrder): DraftOrderFields {
-  return {
-    subtotal: String(order.subtotal),
-    handling_fee: String(order.handling_fee),
-    delivery_fee: String(order.delivery_fee),
-    surge_fee: String(order.surge_fee),
-    tax: String(order.tax),
-    discount: String(order.discount),
-    grand_total: String(order.grand_total),
-  };
-}
-
-export default function ReviewQueuePage() {
-  const { orders: allOrders, loading, refresh } = useLedger();
-  const [drafts, setDrafts] = useState<Record<string, DraftOrderFields>>({});
-  const [savingId, setSavingId] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
-
-  const orders = useMemo(
-    () => allOrders.filter((order) => order.needs_review),
-    [allOrders]
-  );
-
-  const totalDiscrepancy = useMemo(() => {
-    return orders.reduce((acc, order) => {
-      const draft = drafts[order.order_id] ?? toDraft(order);
-      const itemsSum = order.line_items.reduce(
-        (sum, item) => sum + item.total_price,
-        0
-      );
-      const computed =
-        itemsSum +
-        (Number(draft.handling_fee) || 0) +
-        (Number(draft.delivery_fee) || 0) +
-        (Number(draft.surge_fee) || 0) +
-        (Number(draft.tax) || 0) -
-        (Number(draft.discount) || 0);
-      return acc + Math.abs(computed - (Number(draft.grand_total) || 0));
-    }, 0);
-  }, [orders, drafts]);
-
-  const handleFieldChange = (
-    order: ParsedOrder,
-    field: keyof DraftOrderFields,
-    value: string
-  ) => {
-    setDrafts((prev) => ({
-      ...prev,
-      [order.order_id]: {
-        ...(prev[order.order_id] ?? toDraft(order)),
-        [field]: value,
-      },
-    }));
-  };
-
-  const handleAutoBalance = (order: ParsedOrder) => {
-    const draft = drafts[order.order_id] ?? toDraft(order);
-    const itemsSum = order.line_items.reduce(
-      (acc, item) => acc + item.total_price,
-      0
-    );
-    const computedGrandTotal =
-      itemsSum +
-      (Number(draft.handling_fee) || 0) +
-      (Number(draft.delivery_fee) || 0) +
-      (Number(draft.surge_fee) || 0) +
-      (Number(draft.tax) || 0) -
-      (Number(draft.discount) || 0);
-
-    setDrafts((prev) => ({
-      ...prev,
-      [order.order_id]: {
-        ...draft,
-        subtotal: itemsSum.toFixed(2),
-        grand_total: computedGrandTotal.toFixed(2),
-      },
-    }));
-  };
-
-  const handleSave = async (order: ParsedOrder) => {
-    const draft = drafts[order.order_id] ?? toDraft(order);
-    setSavingId(order.order_id);
-    setSaveError(null);
+function ReviewEditor({order,onDone,onDirty}:{order:ParsedOrder;onDone:()=>Promise<void>;onDirty:()=>void}) {
+  const reasons=order.review_reasons??[];
+  const [receiptNumber,setReceiptNumber]=useState((reasons.includes("Receipt number not found")||!order.receipt_number&&order.order_id.includes("-REVIEW-"))?"":receiptLabel(order));
+  const [date,setDate]=useState(reasons.includes("Receipt date not found")?"":order.order_date.slice(0,10));
+  const [items,setItems]=useState<DraftItem[]>(order.line_items.map(i=>({raw_name:i.raw_name,quantity:String(i.quantity),total_price:String(i.total_price)})));
+  const [amounts,setAmounts]=useState<Record<AmountField,string>>(()=>Object.fromEntries(fields.map(([k])=>[k,String(order[k])])) as Record<AmountField,string>);
+  const [checked,setChecked]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState<string|null>(null);
+  const itemSum=items.reduce((a,i)=>a+(Number(i.total_price)||0),0);
+  const computed=itemSum+Number(amounts.handling_fee)+Number(amounts.delivery_fee)+Number(amounts.surge_fee)+Number(amounts.tax)-Number(amounts.discount);
+  const delta=computed-Number(amounts.grand_total);
+  const reconciled=Math.abs(delta)<=1&&Math.abs(itemSum-Number(amounts.subtotal))<=1;
+  const validDraft=receiptNumber.trim().length>0&&!!date&&Object.values(amounts).every(valid)&&items.length>0&&items.every(i=>i.raw_name.trim()&&valid(i.quantity)&&Number(i.quantity)>0&&valid(i.total_price));
+  function touch(){onDirty();setChecked(false);}
+  async function save(){
+    if(!checked||!reconciled||!validDraft)return;
+    setBusy(true);setError(null);
     try {
-      await updateOrderReview(order.order_id, {
-        needs_review: false,
-        subtotal: Number(draft.subtotal) || 0,
-        handling_fee: Number(draft.handling_fee) || 0,
-        delivery_fee: Number(draft.delivery_fee) || 0,
-        surge_fee: Number(draft.surge_fee) || 0,
-        tax: Number(draft.tax) || 0,
-        discount: Number(draft.discount) || 0,
-        grand_total: Number(draft.grand_total) || 0,
+      await updateOrderReview(order.order_id,{
+        needs_review:false,receipt_number:receiptNumber.trim(),
+        order_date:date!==order.order_date.slice(0,10)||reasons.includes("Receipt date not found")?new Date(date+"T00:00:00Z").toISOString():undefined,
+        ...Object.fromEntries(fields.map(([field])=>[field,Number(amounts[field])])),
+        line_items:items.map(i=>({raw_name:i.raw_name.trim(),quantity:Number(i.quantity),total_price:Number(i.total_price)})),
       });
-      await refresh();
-    } catch (err) {
-      setSaveError(
-        err instanceof Error ? err.message : `Failed to save ${order.order_id}.`
-      );
-    } finally {
-      setSavingId(null);
-    }
-  };
-
-  return (
-    <div className="space-y-6">
-      {saveError && (
-        <div className="border border-[#C2410C]/40 bg-[#C2410C]/10 px-4 py-3 text-sm text-[#C2410C]">
-          {saveError}
-        </div>
-      )}
-
-      {orders.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border border-[#e4ddd0] bg-white px-4 py-3">
-          <p className="text-xs text-[#78716c]">
-            <span className="font-mono font-semibold text-[#181615]">
-              {orders.length} {orders.length === 1 ? "receipt" : "receipts"}
-            </span>{" "}
-            had a total mismatch greater than ±₹1.00. Adjust the numbers below
-            and save.
-          </p>
-          <span className="font-mono text-xs font-semibold text-[#C2410C] tabular-nums">
-            Total difference: {formatINR(totalDiscrepancy)}
-          </span>
-        </div>
-      )}
-
-      {loading ? (
-        <div className="border border-[#e4ddd0] bg-white px-4 py-12 text-center font-mono text-xs text-[#78716c]">
-          Loading receipts...
-        </div>
-      ) : orders.length === 0 ? (
-        <div className="flex flex-col items-center justify-center border border-[#e4ddd0] bg-white px-6 py-16 text-center">
-          <CheckCircle2 className="h-6 w-6 text-[#047857]" strokeWidth={1.5} />
-          <p className="mt-3 font-mono text-sm font-medium text-[#181615]">
-            All Receipts Verified
-          </p>
-          <p className="mt-1 text-xs text-[#78716c]">
-            Every uploaded receipt adds up cleanly — nothing needs manual review.
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {orders.map((order) => {
-            const draft = drafts[order.order_id] ?? toDraft(order);
-            const itemsSum = order.line_items.reduce(
-              (acc, item) => acc + item.total_price,
-              0
-            );
-            const computed =
-              itemsSum +
-              (Number(draft.handling_fee) || 0) +
-              (Number(draft.delivery_fee) || 0) +
-              (Number(draft.surge_fee) || 0) +
-              (Number(draft.tax) || 0) -
-              (Number(draft.discount) || 0);
-            const delta = computed - (Number(draft.grand_total) || 0);
-            const balanced = Math.abs(delta) <= 1.0;
-
-            return (
-              <section
-                key={order.order_id}
-                className="border border-[#e4ddd0] bg-white"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e4ddd0] bg-[#f2ede4] px-4 py-3">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span className="font-mono text-sm font-semibold text-[#181615]">
-                      {order.order_id}
-                    </span>
-                    <PlatformBadge platform={order.platform} />
-                    <span className="font-mono text-xs text-[#78716c] tabular-nums">
-                      {formatShortDate(order.order_date)}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`border px-2 py-1 font-mono text-xs tabular-nums ${
-                        balanced
-                          ? "border-[#047857]/35 bg-[#047857]/10 text-[#047857]"
-                          : "border-[#C2410C]/40 bg-[#C2410C]/10 text-[#C2410C]"
-                      }`}
-                    >
-                      Delta: {delta >= 0 ? "+" : ""}
-                      {formatINR(delta)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleAutoBalance(order)}
-                      className="inline-flex items-center gap-1.5 border border-[#e4ddd0] bg-white px-2.5 py-1.5 font-mono text-xs uppercase tracking-wider text-[#181615] hover:border-[#181615]"
-                    >
-                      <Calculator className="h-3.5 w-3.5 text-[#047857]" />
-                      Auto-Balance
-                    </button>
-                    <button
-                      type="button"
-                      disabled={savingId === order.order_id}
-                      onClick={() => void handleSave(order)}
-                      className="inline-flex items-center gap-1.5 border border-[#047857] bg-[#047857] px-3 py-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-white hover:bg-[#065f46] disabled:opacity-50"
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                      {savingId === order.order_id ? "Saving..." : "Save & Verify"}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-12">
-                  {/* Left: Line items context */}
-                  <div className="border-b border-[#e4ddd0] bg-[#faf8f4] p-4 lg:col-span-5 lg:border-b-0 lg:border-r">
-                    <div className="flex items-center justify-between pb-2">
-                      <span className="font-mono text-[11px] font-semibold uppercase tracking-widest text-[#78716c]">
-                        Parsed Line Items ({order.line_items.length})
-                      </span>
-                      <span className="font-mono text-xs font-semibold text-[#181615] tabular-nums">
-                        Sum: {formatINR(itemsSum)}
-                      </span>
-                    </div>
-                    <div className="divide-y divide-[#e4ddd0] border border-[#e4ddd0] bg-white">
-                      {order.line_items.map((item, idx) => (
-                        <div
-                          key={`${order.order_id}-rev-item-${idx}`}
-                          className="flex items-center justify-between px-3 py-2 text-xs"
-                        >
-                          <span className="truncate pr-2 text-[#181615]">
-                            {item.raw_name}
-                          </span>
-                          <span className="shrink-0 font-mono text-[#78716c] tabular-nums">
-                            {item.quantity} x {formatINR(item.unit_price)} ={" "}
-                            <span className="font-semibold text-[#181615]">
-                              {formatINR(item.total_price)}
-                            </span>
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Right: Editable equation fields */}
-                  <div className="p-4 lg:col-span-7">
-                    <div className="mb-3 flex items-center justify-between font-mono text-[11px] text-[#78716c]">
-                      <span className="uppercase tracking-widest">
-                        Ledger Fields
-                      </span>
-                      <span className="tabular-nums">
-                        Computed Total:{" "}
-                        <span className="font-semibold text-[#181615]">
-                          {formatINR(computed)}
-                        </span>
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                      {(
-                        [
-                          ["subtotal", "Subtotal"],
-                          ["handling_fee", "Handling Fee"],
-                          ["delivery_fee", "Delivery Fee"],
-                          ["surge_fee", "Surge Fee"],
-                          ["tax", "Tax / GST"],
-                          ["discount", "Discount"],
-                          ["grand_total", "Grand Total"],
-                        ] as const
-                      ).map(([field, label]) => (
-                        <label key={field} className="block">
-                          <span className="block font-mono text-[10px] uppercase tracking-wider text-[#78716c]">
-                            {label}
-                          </span>
-                          <input
-                            type="number"
-                            step="0.01"
-                            value={draft[field]}
-                            onChange={(e) =>
-                              handleFieldChange(order, field, e.target.value)
-                            }
-                            className="mt-1 w-full border border-[#e4ddd0] bg-[#faf8f4] px-2.5 py-1.5 font-mono text-xs text-[#181615] tabular-nums focus:border-[#047857] focus:outline-none"
-                          />
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </section>
-            );
-          })}
-        </div>
-      )}
+      await onDone();
+    } catch(err){setError(err instanceof Error?err.message:"Could not verify receipt");}finally{setBusy(false);}
+  }
+  async function remove(){
+    if(!window.confirm("Permanently delete this receipt?"))return;
+    setBusy(true);setError(null);try{await deleteOrder(order.order_id);await onDone();}catch(err){setError(err instanceof Error?err.message:"Could not delete receipt");}finally{setBusy(false);}
+  }
+  return <section className="qx-panel">
+    <div className="qx-panel-section border-b border-[#dedfd5]">
+      <div className="flex flex-wrap justify-between gap-3 items-center"><PlatformBadge platform={order.platform}/><span className="qx-small">{extractionLabel(order)}</span><span className="qx-chip warn"><AlertCircle size={13}/> Pending verification</span></div>
+      <h2 className="!text-xl mt-4">Check receipt details</h2>
+      <p className="qx-sub mt-2">Compare these fields with your original receipt before verifying. The original file is not stored.</p>
+      {reasons.length>0&&<div className="bg-[#f8e9df] rounded-lg p-3 mt-4"><p className="text-sm font-semibold text-[#943b2a]">Why this needs review</p><ul className="mt-2 space-y-1 text-xs text-[#943b2a]">{reasons.map(r=><li key={r}>• {r}</li>)}</ul></div>}
+      <div className="grid sm:grid-cols-2 gap-3 mt-5"><label className="qx-field">Receipt number<input className="qx-input" value={receiptNumber} placeholder="From the original receipt" onChange={e=>{setReceiptNumber(e.target.value);touch();}}/></label><label className="qx-field">Receipt date<input className="qx-input" type="date" value={date} onChange={e=>{setDate(e.target.value);touch();}}/></label></div>
     </div>
-  );
+    <div className="qx-panel-section border-b border-[#dedfd5]">
+      <div className="qx-panel-head"><div><h2>Line items</h2><p className="qx-sub mt-1">Correct names, quantities and line totals.</p></div><span className="qx-number">{formatINR(itemSum)}</span></div>
+      <div className="qx-editor-item qx-small mb-2"><span>Product</span><span>Qty</span><span>Line total</span><span/></div>
+      <div className="grid gap-2">{items.map((item,index)=><div className="qx-editor-item" key={index}><input aria-label={"Product "+(index+1)} className="qx-input" value={item.raw_name} placeholder="Product name" onChange={e=>{setItems(a=>a.map((i,k)=>k===index?{...i,raw_name:e.target.value}:i));touch();}}/><input aria-label={"Quantity "+(index+1)} className="qx-input" value={item.quantity} type="number" min={0} step="any" onChange={e=>{setItems(a=>a.map((i,k)=>k===index?{...i,quantity:e.target.value}:i));touch();}}/><input aria-label={"Line total "+(index+1)} className="qx-input" value={item.total_price} type="number" min={0} step="0.01" onChange={e=>{setItems(a=>a.map((i,k)=>k===index?{...i,total_price:e.target.value}:i));touch();}}/><button aria-label={"Remove product "+(index+1)} className="qx-btn quiet !p-1" onClick={()=>{setItems(a=>a.filter((_,k)=>k!==index));touch();}}><Trash2 size={15}/></button></div>)}</div>
+      <button className="qx-btn mt-3" onClick={()=>{setItems(a=>[...a,{raw_name:"",quantity:"1",total_price:""}]);touch();}}><Plus size={14}/> Add line item</button>
+    </div>
+    <div className="qx-panel-section">
+      <div className="qx-panel-head"><h2>Receipt totals</h2><button className="qx-btn" onClick={()=>{setAmounts(a=>({...a,subtotal:itemSum.toFixed(2)}));touch();}}>Use item sum</button></div>
+      <div className="qx-editor-grid">{fields.map(([key,label])=><label key={key} className="qx-field">{label}<input type="number" min={0} step="0.01" className="qx-input" value={amounts[key]} onChange={e=>{setAmounts(a=>({...a,[key]:e.target.value}));touch();}}/></label>)}</div>
+      <div className={"rounded-lg p-4 mt-5 "+(reconciled?"bg-[#e9ede2]":"bg-[#f8e9df]")}><div className="flex flex-wrap justify-between gap-3"><span className="qx-sub">Calculated total <strong>{formatINR(computed)}</strong></span><span className="font-semibold" style={{color:reconciled?"#47725e":"#b24733"}}>{reconciled?"Totals reconcile":"Difference "+formatINR(Math.abs(delta))}</span></div><p className="qx-small mt-1">Grand total and item subtotal must agree within 1 rupee.</p></div>
+      {error&&<div className="mt-4"><Notice>{error}</Notice></div>}
+      <label className="flex items-start gap-3 mt-5 text-sm select-none"><input type="checkbox" className="mt-1 accent-[#233e34]" checked={checked} onChange={e=>setChecked(e.target.checked)}/> I have checked these details against the original receipt.</label>
+      <div className="flex flex-wrap justify-between gap-3 mt-5"><button className="qx-btn danger" disabled={busy} onClick={()=>void remove()}><Trash2 size={15}/> Delete receipt</button><button className="qx-btn primary" disabled={busy||!checked||!validDraft||!reconciled} onClick={()=>void save()}><Check size={16}/>{busy?"Saving...":"Verify receipt"}</button></div>
+    </div>
+  </section>;
+}
+
+export default function ReviewPage(){
+  const {stats,refresh}=useLedger();
+  const [page,setPage]=useState(0);
+  const [selected,setSelected]=useState<string|null>(null);
+  const [dirty,setDirty]=useState(false);
+  const {orders,hasNext,loading,error}=usePagedOrders({page,needsReview:true,pageSize:12});
+  const order=orders.find(o=>o.order_id===selected)??orders[0];
+  const canLeave=()=>!dirty||window.confirm("Discard unsaved changes to this receipt?");
+  return <><PageHeader title="Needs a closer look." description="Review extraction and arithmetic issues before they enter your analytics." action={<span className="qx-chip warn">{stats?.needs_review_count??0} pending</span>}/>
+    {error?<Notice>{error}</Notice>:loading?<Loading label="Loading review queue"/>:orders.length===0?<EmptyState title="All caught up" description="No receipts are waiting for verification." icon={<CheckCircle2 size={24}/>}/>:<div className="qx-review-grid">
+      <section className="qx-panel"><div className="qx-panel-section !pb-2"><h2>Review queue</h2><p className="qx-sub mt-1">Select a receipt to inspect.</p></div><div className="qx-review-list">
+        {orders.map(o=><button key={o.order_id} className={"qx-review-choice "+(order?.order_id===o.order_id?"active":"")} onClick={()=>{if(order?.order_id===o.order_id||canLeave()){setSelected(o.order_id);setDirty(false);}}}><div className="flex items-center justify-between gap-2"><PlatformBadge platform={o.platform}/><span className="qx-small">{formatShortDate(o.order_date)}</span></div><div className="font-semibold text-sm truncate">{receiptLabel(o)}</div><div className="flex justify-between gap-2"><span className="qx-small">{o.review_reasons?.length??0} issues</span><span className="qx-number text-sm">{formatINR(o.grand_total)}</span></div></button>)}
+      </div><Pagination page={page} hasNext={hasNext} loading={loading} onChange={p=>{if(canLeave()){setPage(p);setSelected(null);setDirty(false);}}}/></section>
+      {order&&<ReviewEditor key={order.order_id} order={order} onDirty={()=>setDirty(true)} onDone={async()=>{setDirty(false);setSelected(null);if(orders.length===1&&page>0)setPage(page-1);await refresh();}}/>}
+    </div>}
+  </>;
 }

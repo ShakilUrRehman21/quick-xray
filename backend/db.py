@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from collections import defaultdict
 from contextlib import contextmanager
+from pathlib import Path
 import os
+import json
 import threading
 from typing import Iterator
 import uuid
@@ -16,7 +18,7 @@ _DB_LOCK = threading.RLock()
 
 
 def get_db_path() -> str:
-    return os.getenv("DB_PATH", "data.duckdb")
+    return os.getenv("DB_PATH", str(Path(__file__).resolve().parent / "data.duckdb"))
 
 
 def reset_memory_connection() -> None:
@@ -44,6 +46,7 @@ def get_connection(
             yield _MEMORY_CONN
             return
 
+        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         connection = duckdb.connect(db_path)
         try:
             yield connection
@@ -71,6 +74,15 @@ def init_db(conn: duckdb.DuckDBPyConnection | None = None) -> None:
             )
             """
         )
+        columns = {row[1] for row in db.execute("PRAGMA table_info('orders')").fetchall()}
+        if "receipt_number" not in columns:
+            db.execute("ALTER TABLE orders ADD COLUMN receipt_number VARCHAR")
+            db.execute("UPDATE orders SET receipt_number = order_id WHERE NOT contains(order_id, '-REVIEW-')")
+        if "extraction_method" not in columns:
+            db.execute("ALTER TABLE orders ADD COLUMN extraction_method VARCHAR DEFAULT 'unknown'")
+            db.execute("UPDATE orders SET extraction_method = 'sample' WHERE starts_with(file_hash, 'demo-')")
+        if "review_reasons" not in columns:
+            db.execute("ALTER TABLE orders ADD COLUMN review_reasons VARCHAR DEFAULT '[]'")
         db.execute(
             """
             CREATE TABLE IF NOT EXISTS line_items (
@@ -102,6 +114,9 @@ def insert_order(
     order: ParsedOrder, conn: duckdb.DuckDBPyConnection | None = None
 ) -> None:
     with get_connection(conn) as db:
+        receipt_number = order.receipt_number or (order.order_id if "-REVIEW-" not in order.order_id else None)
+        if receipt_number and db.execute("SELECT 1 FROM orders WHERE platform = ? AND lower(receipt_number) = lower(?)", [order.platform, receipt_number]).fetchone():
+            raise duckdb.ConstraintException("Receipt number already exists for this platform")
         db.begin()
         try:
             db.execute(
@@ -118,8 +133,8 @@ def insert_order(
                     discount,
                     grand_total,
                     needs_review,
-                    file_hash
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    file_hash, receipt_number, extraction_method, review_reasons
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     order.order_id,
@@ -134,6 +149,7 @@ def insert_order(
                     order.grand_total,
                     order.needs_review,
                     order.file_hash,
+                    receipt_number, order.extraction_method, json.dumps(order.review_reasons),
                 ],
             )
 
@@ -171,14 +187,27 @@ def get_orders(
     limit: int | None = None,
     offset: int = 0,
     conn: duckdb.DuckDBPyConnection | None = None,
+    order_id: str | None = None,
+    platform: str | None = None,
+    search: str | None = None,
 ) -> list[ParsedOrder]:
     with get_connection(conn) as db:
-        where_clause = ""
+        conditions: list[str] = []
         params: list[object] = []
         if needs_review is not None:
-            where_clause = "WHERE needs_review = ?"
+            conditions.append("needs_review = ?")
             params.append(needs_review)
 
+        if order_id is not None:
+            conditions.append("order_id = ?")
+            params.append(order_id)
+        if platform is not None:
+            conditions.append("platform = ?")
+            params.append(platform)
+        if search:
+            conditions.append("(contains(lower(order_id), ?) OR contains(lower(coalesce(receipt_number, '')), ?) OR contains(lower(platform), ?) OR EXISTS (SELECT 1 FROM line_items li WHERE li.order_id = orders.order_id AND (contains(lower(li.raw_name), ?) OR contains(lower(li.canonical_name), ?))))")
+            params.extend([search.lower()] * 5)
+        where_clause = "WHERE " + " AND ".join(conditions) if conditions else ""
         limit_clause = ""
         if limit is not None:
             limit_clause = "LIMIT ? OFFSET ?"
@@ -189,10 +218,10 @@ def get_orders(
             SELECT
                 order_id, platform, order_date, subtotal,
                 handling_fee, delivery_fee, surge_fee, tax,
-                discount, grand_total, needs_review, file_hash
+                discount, grand_total, needs_review, file_hash, receipt_number, extraction_method, review_reasons
             FROM orders
             {where_clause}
-            ORDER BY order_date DESC
+            ORDER BY order_date DESC, order_id DESC
             {limit_clause}
             """,
             params,
@@ -238,6 +267,9 @@ def get_orders(
                 grand_total=row[9],
                 needs_review=row[10],
                 file_hash=row[11],
+                receipt_number=row[12],
+                extraction_method=row[13] or "unknown",
+                review_reasons=json.loads(row[14] or "[]"),
                 line_items=items_by_order.get(str(row[0]), []),
             )
             for row in order_rows
@@ -255,6 +287,9 @@ def update_order_review(
     discount: float | None = None,
     grand_total: float | None = None,
     conn: duckdb.DuckDBPyConnection | None = None,
+    line_items: list[LineItem] | None = None,
+    order_date: object | None = None,
+    receipt_number: str | None = None,
 ) -> bool:
     with get_connection(conn) as db:
         existing = db.execute(
@@ -264,8 +299,32 @@ def update_order_review(
         if existing is None:
             return False
 
-        assignments = ["needs_review = ?"]
-        params: list[object] = [needs_review]
+        order = get_orders(order_id=order_id, conn=db)[0]
+        if receipt_number is not None:
+            receipt_number = receipt_number.strip()
+            if not receipt_number:
+                raise ValueError("Receipt number cannot be blank")
+            if db.execute("SELECT 1 FROM orders WHERE platform = ? AND lower(receipt_number) = lower(?) AND order_id <> ?", [order.platform, receipt_number, order_id]).fetchone():
+                raise ValueError("This receipt number already exists for the same platform")
+        if not needs_review:
+            from validator import validate_order
+            if ("Receipt number not found" in order.review_reasons or (order.receipt_number is None and "-REVIEW-" in order.order_id)) and not receipt_number:
+                raise ValueError("Enter the receipt number from the original invoice")
+            if "Receipt date not found" in order.review_reasons and order_date is None:
+                raise ValueError("Enter the date from the original invoice")
+            changes = {k: v for k, v in {
+                "subtotal": subtotal, "handling_fee": handling_fee, "delivery_fee": delivery_fee,
+                "surge_fee": surge_fee, "tax": tax, "discount": discount, "grand_total": grand_total,
+                "line_items": line_items, "order_date": order_date, "receipt_number": receipt_number
+            }.items() if v is not None}
+            candidate = order.model_copy(update={**changes, "review_reasons": [], "needs_review": False})
+            if not validate_order(candidate)[0] or not candidate.line_items:
+                raise ValueError("; ".join(candidate.review_reasons) or "Receipt must reconcile before approval")
+            if abs(candidate.subtotal - sum(i.total_price for i in candidate.line_items)) > 1:
+                raise ValueError("Subtotal must reconcile with line items")
+
+        assignments = ["needs_review = ?", "review_reasons = ?"]
+        params: list[object] = [needs_review, json.dumps(order.review_reasons if needs_review else [])]
 
         optional_fields = {
             "subtotal": subtotal,
@@ -275,6 +334,8 @@ def update_order_review(
             "tax": tax,
             "discount": discount,
             "grand_total": grand_total,
+            "order_date": order_date,
+            "receipt_number": receipt_number,
         }
         for column, value in optional_fields.items():
             if value is not None:
@@ -283,7 +344,19 @@ def update_order_review(
 
         params.append(order_id)
         query = f"UPDATE orders SET {', '.join(assignments)} WHERE order_id = ?"
-        db.execute(query, params)
+        db.begin()
+        try:
+            db.execute(query, params)
+            if line_items is not None:
+                db.execute("DELETE FROM line_items WHERE order_id = ?", [order_id])
+                for item in line_items:
+                    db.execute("INSERT INTO line_items VALUES (?, ?, ?, ?, ?, ?, ?)",
+                               [uuid.uuid4().hex, order_id, item.raw_name, item.canonical_name,
+                                item.quantity, item.unit_price, item.total_price])
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
         return True
 
 
@@ -291,3 +364,17 @@ def clear_all_orders(conn: duckdb.DuckDBPyConnection | None = None) -> None:
     with get_connection(conn) as db:
         db.execute("DELETE FROM line_items")
         db.execute("DELETE FROM orders")
+
+def clear_demo_orders() -> None:
+    """Only remove the seeded sample dataset; never touch uploaded receipts."""
+    with get_connection() as db:
+        db.execute("DELETE FROM line_items WHERE order_id IN (SELECT order_id FROM orders WHERE starts_with(file_hash, 'demo-'))")
+        db.execute("DELETE FROM orders WHERE starts_with(file_hash, 'demo-')")
+
+def delete_order(order_id: str) -> bool:
+    with get_connection() as db:
+        if not db.execute("SELECT 1 FROM orders WHERE order_id = ?", [order_id]).fetchone():
+            return False
+        db.execute("DELETE FROM line_items WHERE order_id = ?", [order_id])
+        db.execute("DELETE FROM orders WHERE order_id = ?", [order_id])
+        return True

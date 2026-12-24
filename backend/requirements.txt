@@ -7,3 +7,6 @@ python-multipart
 pytest
 httpx
 rapidocr-onnxruntime
+pypdfium2
+Pillow
+numpy
