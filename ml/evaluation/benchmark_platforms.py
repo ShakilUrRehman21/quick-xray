@@ -100,6 +100,27 @@ def generated():
             yield Case(service,receipt,'2025-11-15',items,(handling,delivery,surge,tax,off),total,i==5), render(lines,i)
 
 
+def grocery_variants():
+    """Cross the same grocery baskets with table and quantity-marker layouts."""
+    for index, service in enumerate(('Blinkit', 'Zepto')):
+        for i, variant in enumerate((0, 2, 3, 4)):
+            receipt = str(6192187000 + index * 10 + i)
+            quantity = 2 + i
+            items = [('Oat Cookies 180 g', quantity, quantity * (23.75 + i)),
+                     ('Mint Soap 75 g', 2, 2 * (51.25 + i))]
+            subtotal = sum(total for _, _, total in items)
+            lines = [service, 'Order Id: ' + receipt, 'Order Date: 08-Apr-2025']
+            if (index + i) % 2:
+                lines.append('Product  Qty  Rate  Amount')
+                lines.extend(f'{name}  {q}  {t/q:.2f}  {t:.2f}' for name, q, t in items)
+            else:
+                lines.extend(f'{name} x {q}\t{t:.2f}' for name, q, t in items)
+            lines += [f'Subtotal\t{subtotal:.2f}', 'Handling fee\t8.00', 'Delivery Fee\t15.00',
+                      'Taxes\t4.50', 'Discount Applied\t-12.00', f'Grand Total\t{subtotal+15.50:.2f}']
+            yield Case(service, receipt, '2025-04-08', items, (8, 15, 0, 4.5, 12),
+                       subtotal + 15.50, source='grocery'), render(lines, variant)
+
+
 def replays():
     # Re-render only the visible billing fields. No original IDs or addresses.
     for i in range(2):
@@ -165,7 +186,7 @@ if __name__ == '__main__':
     folder = ROOT/'ml/data/platform'
     folder.mkdir(parents=True,exist_ok=True)
     with benchmark_client() as client:
-        for case,content in (*replays(), *existing(), *generated()):
+        for case,content in (*replays(), *existing(), *generated(), *grocery_variants()):
             result = run(client,case,content)
             (folder/(case.receipt+'.json')).write_text(json.dumps(result))
             print(case.service,case.receipt,result['initial_status'],result['status'],result['seconds'],flush=True)

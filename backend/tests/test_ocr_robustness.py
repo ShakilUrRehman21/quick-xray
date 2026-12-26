@@ -13,6 +13,70 @@ from parsers.blinkit import BlinkitParser  # noqa: E402
 from validator import validate_order  # noqa: E402
 
 
+@pytest.mark.parametrize("brand", ["Blinkit", "Zepto"])
+def test_grocery_table_recovers_joined_prices_and_pack_sizes(brand):
+    from parsers import PARSERS
+
+    receipt = f"""{brand}
+Order Id: GROCERY-981
+Order Date: 04-Jan-2025
+Product Qty RateAmount
+GreenTea200g325.7577.25
+Hand Wash 500 ml 2120.25 240.50
+Item Total 317.75
+Bill Total 317.75"""
+    parser = next(p for p in PARSERS if p.can_parse(brand))
+    order = parser.parse("", receipt, [])
+    assert [(i.raw_name, i.quantity, i.unit_price, i.total_price) for i in order.line_items] == [
+        ("Green Tea 200 g", 3, 25.75, 77.25),
+        ("Hand Wash 500 ml", 2, 120.25, 240.50),
+    ]
+    assert order.line_items[0].canonical_name == "green tea"
+    assert validate_order(order)[0]
+
+
+@pytest.mark.parametrize("row", [
+    "Coffee 111.00 11.00",  # 1 x 11 or 11 x 1
+    "Milk 350.00 149.99",  # one paisa short
+    "Water 100.00 0.00",
+    "Rice 450.00",
+])
+def test_uncertain_table_splits_are_not_used(row):
+    from parsers.common import parse_invoice_text
+    assert not parse_invoice_text("ProductQtyRateAmount\n" + row)[0]
+
+
+def test_joined_prices_require_a_table_with_a_rate_and_stop_at_subtotal():
+    from parsers.common import parse_invoice_text
+    row = "Soap 235.00 70.00"
+    assert not parse_invoice_text(row)[0]
+    assert not parse_invoice_text("Product Qty Rate Amount\nSubtotal 50.00\n" + row)[0]
+    items = parse_invoice_text("ProductQtyRateAmount\nSoap 12 3.7545.00")[0]
+    assert [(i.quantity, i.unit_price, i.total_price) for i in items] == [(12, 3.75, 45)]
+
+
+@pytest.mark.parametrize("second,uncertain", [
+    (("42.75", .86), False),
+    (("42.75", .51), True),
+    (("12.75", .97), True),
+])
+def test_low_confidence_amount_requires_two_confirming_crops(monkeypatch, second, uncertain):
+    from types import SimpleNamespace
+    from PIL import Image
+    from parsers import common
+
+    def recognize(crops):
+        assert len(crops) == 2
+        return [("42.75", .83), second], None
+
+    monkeypatch.setattr(common, "_get_ocr_engine", lambda: SimpleNamespace(text_recognizer=recognize))
+    box = [[0, 0], [50, 0], [50, 16], [0, 16]]
+    result = common._recheck_amounts([(box, "42.75", .53)], Image.new("L", (50, 16), 0))
+    diagnostics = common.OCRDiagnostics()
+    assert common._ocr_result_to_text(result, diagnostics) == "42.75"
+    assert diagnostics.uncertain is uncertain
+
+
 def test_ocr_quantity_separator_joined_to_weight_unit():
     from parsers.common import parse_invoice_text
     items, *_ = parse_invoice_text("1. Amul Taaza Milk 500 mlx 1 33.00\n2. Tata Salt 1kgx 2 64.00\nBox 1 20.00")

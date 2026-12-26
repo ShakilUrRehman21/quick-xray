@@ -207,6 +207,40 @@ def _align_bill_prices(result: list, image: Image.Image) -> list:
     return output
 
 
+def _recheck_amounts(result: list, image: Image.Image) -> list:
+    """Re-read uncertain standalone amounts with tighter margins. Never replace digits."""
+    indices, crops = [], []
+    for i, (box, text, score) in enumerate(result):
+        if float(score) >= 0.6 or not re.fullmatch(r"[-+]?\d{1,8}\.\d{2}", text):
+            continue
+        xs, ys = zip(*box)
+        left, top = max(0, int(min(xs))), max(0, int(min(ys)))
+        right, bottom = min(image.width, int(max(xs))), min(image.height, int(max(ys)))
+        if not (0 < right - left <= 512 and 0 < bottom - top <= 160):
+            continue
+        crop = image.crop((left, top, right, bottom)).convert("L")
+        ink = crop.point(lambda p: 255 if p < 185 else 0).getbbox()
+        if not ink or ink[3] - ink[1] < 8:
+            continue
+        indices.append(i)
+        for margin in (2, 3):
+            padded = ImageOps.expand(crop.crop(ink), border=margin, fill="white")
+            crops.append(np.asarray(padded.convert("RGB")))
+        if len(indices) == 12:
+            break
+    if not indices:
+        return result
+    with _OCR_INFERENCE_LOCK:
+        readings, _ = _get_ocr_engine().text_recognizer(crops)
+    output = list(result)
+    for i, first, second in zip(indices, readings[::2], readings[1::2]):
+        box, text, _ = result[i]
+        confidence = min(float(first[1]), float(second[1]))
+        if first[0] == second[0] == text and confidence >= 0.65:
+            output[i] = (box, text, confidence)
+    return output
+
+
 def _ocr_result_to_text(result: list, diagnostics: OCRDiagnostics | None = None) -> str:
     boxes = []
     heights = []
@@ -281,6 +315,7 @@ def extract_image_document(content: bytes) -> InvoiceDocument:
     else:
         image.thumbnail((2400, 2400), Image.Resampling.LANCZOS)
         result = _recognize_image(image)
+    result = _recheck_amounts(result, image)
     result = _align_bill_prices(result, image)
     # Keep coordinates in memory for optional review suggestions on incomplete images.
     for points, token, _ in result:
@@ -703,6 +738,44 @@ def _is_wrapped_gst_continuation(line: str) -> bool:
     return False
 
 
+_COMPACT_RATE_HEADER = re.compile(
+    r"(?:item|product|description|particulars)(?:name)?(?:qty|quantity)"
+    r"(?:rate|unitprice|priceperunit)(?:amount|total)"
+)
+_MERGED_RATE_ROW = re.compile(
+    r"^(?:\d+[.)]\s*)?(.+?)(?<![\d.,])(\d{1,4}\s*\d{1,7}\.\d{2})\s*(\d{1,8}\.\d{2})$"
+)
+
+
+def _recover_rate_row(line: str) -> LineItem | None:
+    """Split joined quantity/rate/amount columns using exact integer paise."""
+    match = _MERGED_RATE_ROW.fullmatch(line)
+    if not match:
+        return None
+    name, fields, amount = match.groups()
+    name = name.strip()
+    if not any(c.isalpha() for c in name):
+        return None
+    total = int(amount.replace(".", ""))
+    if not total:
+        return None
+    candidates = []
+    for split in range(1, min(5, len(fields))):
+        qty, rate = fields[:split], fields[split:].lstrip()
+        if not re.fullmatch(r"[1-9]\d*", qty) or not re.fullmatch(r"(?:0|[1-9]\d{0,6})\.\d{2}", rate):
+            continue
+        price = int(rate.replace(".", ""))
+        if int(qty) * price == total:
+            candidates.append((int(qty), price))
+    if len(candidates) != 1:
+        return None
+    quantity, price = candidates[0]
+    name = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name)
+    name = re.sub(r"(?i)(?<=[a-z])(\d+(?:\.\d+)?)\s*(kg|ml|g|l|pcs?)$", r" \1 \2", name)
+    return LineItem(raw_name=name, canonical_name=normalize_item_name(name),
+                    quantity=quantity, unit_price=price / 100, total_price=total / 100)
+
+
 def parse_invoice_text(
     text: str,
 ) -> tuple[
@@ -803,6 +876,9 @@ def parse_invoice_text(
         compact = re.sub(r"[^a-z]", "", lower)
         # OCR may flatten a digital invoice table into whitespace-separated rows.
         # Only enable this fallback after an explicit line-item header.
+        if _COMPACT_RATE_HEADER.fullmatch(compact):
+            text_table_columns = 3
+            continue
         if (re.search(r"\b(?:item|product|description|particulars)\b", lower)
                 and re.search(r"\b(?:qty|quantity)\b", lower)
                 and re.search(r"\b(?:amount|total)\b", lower)):
@@ -885,6 +961,10 @@ def parse_invoice_text(
                          else round(total / qty, 2))
                 line_items.append(LineItem(raw_name=raw_name, canonical_name=normalize_item_name(raw_name),
                                            quantity=qty, unit_price=price, total_price=total))
+            elif text_table_columns == 3:
+                recovered = _recover_rate_row(line)
+                if recovered is not None:
+                    line_items.append(recovered)
 
     return (
         line_items,
