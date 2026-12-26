@@ -12,6 +12,7 @@ export interface ParsedOrder {
   order_id: string;
   platform: Platform;
   order_date: string;
+  receipt_month_day?: string | null;
   subtotal: number;
   handling_fee: number;
   delivery_fee: number;
@@ -25,6 +26,11 @@ export interface ParsedOrder {
   receipt_number?: string | null;
   extraction_method?: "pdf" | "ocr" | "mixed" | "sample" | "unknown";
   review_reasons?: string[];
+  item_suggestions?: {
+    raw_name: string;
+    quantity: number | null;
+    total_price: number | null;
+  }[];
 }
 
 export interface UploadResponse {

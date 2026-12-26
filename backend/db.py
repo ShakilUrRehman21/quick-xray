@@ -81,6 +81,10 @@ def init_db(conn: duckdb.DuckDBPyConnection | None = None) -> None:
         if "extraction_method" not in columns:
             db.execute("ALTER TABLE orders ADD COLUMN extraction_method VARCHAR DEFAULT 'unknown'")
             db.execute("UPDATE orders SET extraction_method = 'sample' WHERE starts_with(file_hash, 'demo-')")
+        if "receipt_month_day" not in columns:
+            db.execute("ALTER TABLE orders ADD COLUMN receipt_month_day VARCHAR")
+        if "item_suggestions" not in columns:
+            db.execute("ALTER TABLE orders ADD COLUMN item_suggestions VARCHAR DEFAULT '[]'")
         if "review_reasons" not in columns:
             db.execute("ALTER TABLE orders ADD COLUMN review_reasons VARCHAR DEFAULT '[]'")
         db.execute(
@@ -133,8 +137,8 @@ def insert_order(
                     discount,
                     grand_total,
                     needs_review,
-                    file_hash, receipt_number, extraction_method, review_reasons
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    file_hash, receipt_number, extraction_method, review_reasons, item_suggestions, receipt_month_day
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     order.order_id,
@@ -150,6 +154,8 @@ def insert_order(
                     order.needs_review,
                     order.file_hash,
                     receipt_number, order.extraction_method, json.dumps(order.review_reasons),
+                    json.dumps([item.model_dump() for item in order.item_suggestions]),
+                    order.receipt_month_day,
                 ],
             )
 
@@ -218,7 +224,7 @@ def get_orders(
             SELECT
                 order_id, platform, order_date, subtotal,
                 handling_fee, delivery_fee, surge_fee, tax,
-                discount, grand_total, needs_review, file_hash, receipt_number, extraction_method, review_reasons
+                discount, grand_total, needs_review, file_hash, receipt_number, extraction_method, review_reasons, item_suggestions, receipt_month_day
             FROM orders
             {where_clause}
             ORDER BY order_date DESC, order_id DESC
@@ -270,6 +276,8 @@ def get_orders(
                 receipt_number=row[12],
                 extraction_method=row[13] or "unknown",
                 review_reasons=json.loads(row[14] or "[]"),
+                item_suggestions=json.loads(row[15] or "[]"),
+                receipt_month_day=row[16],
                 line_items=items_by_order.get(str(row[0]), []),
             )
             for row in order_rows
@@ -310,7 +318,7 @@ def update_order_review(
             from validator import validate_order
             if ("Receipt number not found" in order.review_reasons or (order.receipt_number is None and "-REVIEW-" in order.order_id)) and not receipt_number:
                 raise ValueError("Enter the receipt number from the original invoice")
-            if "Receipt date not found" in order.review_reasons and order_date is None:
+            if (order.receipt_month_day or "Receipt date not found" in order.review_reasons) and order_date is None:
                 raise ValueError("Enter the date from the original invoice")
             changes = {k: v for k, v in {
                 "subtotal": subtotal, "handling_fee": handling_fee, "delivery_fee": delivery_fee,
@@ -324,7 +332,15 @@ def update_order_review(
                 raise ValueError("Subtotal must reconcile with line items")
 
         assignments = ["needs_review = ?", "review_reasons = ?"]
-        params: list[object] = [needs_review, json.dumps(order.review_reasons if needs_review else [])]
+        reasons = order.review_reasons if needs_review else []
+        if order_date is not None:
+            assignments.append("receipt_month_day = NULL")
+            reasons = [r for r in reasons if r not in ("Receipt date not found", "Receipt year missing")
+                       and not r.startswith("Order shows a month and day")]
+        params: list[object] = [needs_review, json.dumps(reasons)]
+
+        if not needs_review:
+            assignments.append("item_suggestions = '[]'")
 
         optional_fields = {
             "subtotal": subtotal,
@@ -360,10 +376,23 @@ def update_order_review(
         return True
 
 
-def clear_all_orders(conn: duckdb.DuckDBPyConnection | None = None) -> None:
+def clear_all_orders(conn: duckdb.DuckDBPyConnection | None = None, *, expected_count: int | None = None) -> int:
     with get_connection(conn) as db:
-        db.execute("DELETE FROM line_items")
-        db.execute("DELETE FROM orders")
+        db.begin()
+        try:
+            count = db.execute("SELECT COUNT(*) FROM orders").fetchone()[0]
+            if expected_count is not None and count != expected_count:
+                raise ValueError("Receipt count changed. Refresh the ledger and try again.")
+            # DuckDB still sees deleted child keys until commit. Recreate the
+            # empty child table so the full reset can roll back as one unit.
+            db.execute("DROP TABLE line_items")
+            db.execute("DELETE FROM orders")
+            init_db(db)
+            db.commit()
+            return count
+        except Exception:
+            db.rollback()
+            raise
 
 def clear_demo_orders() -> None:
     """Only remove the seeded sample dataset; never touch uploaded receipts."""

@@ -23,6 +23,57 @@ def test_ocr_quantity_separator_joined_to_weight_unit():
     assert items[1].quantity == 2
 
 
+@pytest.mark.parametrize("item_row,subtotal,platform,delivery,tax", [
+    ("Blue Berry Cheesecake Slice x 1 ₹199", "Item Total ₹199", "Platform fee with GST ₹17.98", "Delivery Fee (FREE with Swiggy One) | 1.6 kms 45 FREE", "Taxes ₹3.49"),
+    ("Blue Berry Cheesecake Slice x1?199", "ItemTotal\n₹199", "PlatformfeewithGST\n17.98", "DeliveryFee(FREEwithSwiggyOne) 1.6 kms 45\nFREE", "Taxes\n3.49"),
+    ("Blue Berry Cheesecake Slice x 1\n199", "Item Total 199", "Platform fee with GST 17.98", "Delivery Fee 45 FREE", "Taxes 3.49"),
+])
+def test_food_order_history_bill_layout(item_row, subtotal, platform, delivery, tax):
+    from parsers.swiggy import SwiggyParser
+    text = f"""ORDER #SYNTHETIC-321
+Delivered, 1 Item, ₹71
+Order delivered on October 23, 9:54 PM
+BILL DETAILS
+{item_row}
+{subtotal}
+Restaurant Packaging ₹10
+{platform}
+Discount Applied (OFFER) -₹159.20
+{delivery}
+{tax}
+Paid Via Cash Bill Total ₹71
+ALL CONVERSATION THREADS
+Payment and billing related query 123
+Discount query 100
+"""
+    order = SwiggyParser().parse("", text)
+    assert order.receipt_number == "SYNTHETIC-321"
+    assert len(order.line_items) == 1
+    assert order.line_items[0].total_price == 199
+    assert order.subtotal == 199
+    assert order.handling_fee == 27.98
+    assert order.delivery_fee == 0
+    assert order.tax == 3.49
+    assert order.discount == 159.20
+    assert order.grand_total == 71
+    assert order.needs_review
+    assert "Receipt year missing" in order.review_reasons
+    assert order.receipt_month_day == "10-23"
+    assert validate_order(order) == (True, 0.27)
+
+
+def test_month_first_date_requires_actual_year():
+    from parsers.common import _receipt_date
+    assert _receipt_date("OrderdeliveredonMay19,2:18PM") == (None, "05-19")
+    assert _receipt_date("Order delivered on Feb 29, 1254PM") == (None, "02-29")
+    assert _receipt_date("Order delivered on Feb 30, 1:54PM") == (None, None)
+    assert _receipt_date("OrderdeliveredonJune5,2024,2:18PM")[0].year == 2024
+    from parsers.common import parse_order_date
+    assert parse_order_date("Order delivered on October 23, 9:54 PM")[1] is False
+    date, known = parse_order_date("Order delivered on October 23, 2025, 9:54 PM")
+    assert known and (date.year, date.month, date.day) == (2025, 10, 23)
+
+
 def test_wrapped_gst_ocr_text_stitches_description_and_date() -> None:
     ocr_text = """
     blinkit Tax Invoice
@@ -218,3 +269,123 @@ def test_pack_unit_multipliers():
     assert extract_pack_unit("Milk 500 ml (Pack of 2)") == (1.0, "L")
     assert extract_pack_unit("Milk 2" + chr(215) + "500 ml") == (1.0, "L")
     assert normalize_item_name("Milk 2x500 ml") == "milk"
+
+@pytest.mark.parametrize("name,qty,pack,price,distance,delivery", [
+    ("Noodles", 2, "12 Pieces", 362, "2.9 kms", 9),
+    ("fruit salad", 1, "250 g", 114, "10.7 km", 12),
+    ("MixedVegetables", 3, "6 pcs", 294, "1.2 kms", 5),
+])
+def test_bill_prices_are_independent_of_distance_and_pack(name, qty, pack, price, distance, delivery):
+    from parsers.common import parse_invoice_text
+    text = f"""BILL DETAILS
+{name}x{qty} Rs {price}
+{pack}
+Item Total {price}
+Delivery Fee with GST | {distance}
+Rs {delivery}
+Bill Total {price + delivery}"""
+    items, _, fee, _, _, _, subtotal, grand = parse_invoice_text(text)
+    assert len(items) == 1
+    assert items[0].quantity == qty and pack in items[0].raw_name
+    assert items[0].total_price == subtotal == price
+    assert fee == delivery and grand == price + delivery
+
+
+def test_missing_price_does_not_charge_distance():
+    from parsers.swiggy import SwiggyParser
+    order = SwiggyParser().parse("", """Swiggy
+Order #EXAMPLE
+Order Date: 10-Sep-2025
+BILL DETAILS
+Roll x 1 90
+Delivery Fee with GST 10.7 kms
+Bill Total 90""")
+    assert order.delivery_fee == 0
+    assert order.needs_review and any("Delivery price" in s for s in order.review_reasons)
+
+
+def test_recover_missing_price_and_align_shifted_amount(monkeypatch):
+    from parsers import common
+    from PIL import Image, ImageDraw
+    def box(x, y, text):
+        return ([[x,y],[x+100,y],[x+100,y+24],[x,y+24]], text, .98)
+    image = Image.new("RGB", (620, 470), "white")
+    ImageDraw.Draw(image).text((565, 246), "8", font_size=22, fill="black")
+    boxes = [box(20, 20, "BILL DETAILS"), box(20, 100, "Bread x 2"),
+             box(490, 83, "R88"), box(20, 160, "Item Total"), box(490, 160, "?88"),
+             box(20, 240, "Delivery fee 5.6 km"), box(20, 320, "Bill Total"), box(490, 320, "96")]
+    class Engine:
+        def text_recognizer(self, crops):
+            assert len(crops) == 1
+            return [("R8", .98)], 0
+    monkeypatch.setattr(common, "_get_ocr_engine", lambda: Engine())
+    text = common._ocr_result_to_text(common._align_bill_prices(boxes, image))
+    items, _, fee, *_ = common.parse_invoice_text(text)
+    assert items[0].total_price == 88 and fee == 8
+
+
+def test_app_bill_promotions_membership_and_variants():
+    from parsers.swiggy import SwiggyParser
+
+    order = SwiggyParser().parse("", """Swiggy
+BILL DETAILS
+RiceBowl x2 300
+Half (2 Pcs)
+Soup x1 90
+Qtr
+Item Total 390
+2 Months Plan Membership 15
+Subscription Tax 2.50
+PlatformFeeWithGST 8.252.75
+DiscountApplied (SUMMER30) -30
+ExtraDiscountForYou -20
+Delivery Fee 30 FREE
+Taxes 5
+Paid Via Card Bill Total 365.25""")
+    assert [row.raw_name for row in order.line_items] == ["Rice Bowl (Half (2 Pcs))", "Soup (Qtr)"]
+    assert order.discount == 50
+    assert order.handling_fee == 17.75
+    assert order.tax == 7.5
+    assert order.delivery_fee == 0
+    assert order.grand_total == 365.25
+
+
+def test_incomplete_bill_preserves_summary_and_does_not_charge_duration_or_coupon_code():
+    from parsers.swiggy import SwiggyParser
+
+    order = SwiggyParser().parse("", """Swiggy
+Delivered, 2 Items, R135
+BILL DETAILS
+Soup x 2 120
+Item Total 120
+6 Months Plan
+Discount Applied (SAVE55)
+Reorder""")
+    assert order.grand_total == 135
+    assert order.discount == order.handling_fee == 0
+    assert order.needs_review and any("summary" in reason for reason in order.review_reasons)
+
+
+def test_order_history_layout_requires_multiple_signals():
+    from parsers.swiggy import matches_order_history
+
+    body = "BILL DETAILS\nSoup x1 100\nItem Total 100\nREORDER"
+    assert not matches_order_history(body)
+    assert matches_order_history("Order #123456 HELP\nDelivered, 1 Item, R100\nOrder delivered on June 5\n" + body)
+
+
+def test_price_crop_requires_two_currency_bars():
+    from parsers.common import _price_digits
+    from PIL import Image, ImageDraw
+
+    crop = Image.new("L", (24, 20), 255)
+    draw = ImageDraw.Draw(crop)
+    draw.rectangle((0, 0, 11, 1), fill=0)
+    draw.line((10, 1, 1, 19), fill=0, width=2)
+    draw.rectangle((16, 0, 22, 19), fill=0)
+    assert _price_digits(crop) is None
+    draw.rectangle((0, 6, 11, 7), fill=0)
+    assert _price_digits(crop).width == 12
+    # A curved bottom stroke belongs to a digit, even with two bars above it.
+    draw.rectangle((0, 18, 9, 19), fill=0)
+    assert _price_digits(crop) is None

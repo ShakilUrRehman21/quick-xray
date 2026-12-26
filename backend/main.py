@@ -16,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 
 from analytics import get_inflation_stats, get_monthly_fee_stats, get_overview_stats, get_platform_stats, get_monthly_spend
 from db import (
+    clear_all_orders,
     clear_demo_orders,
     file_hash_exists,
     delete_order,
@@ -26,8 +27,10 @@ from db import (
 )
 from models import LineItem, ParsedOrder, ReviewUpdate, UploadResponse
 from parsers import PARSERS
+from parsers.swiggy import matches_order_history
 from parsers.common import ImageLimitError, InvoiceDocument, extract_image_document, extract_invoice_document
 from parsers.normalizer import normalize_item_name
+from parsers.hybrid import suggest_items
 from validator import validate_order
 
 
@@ -107,9 +110,14 @@ def _process_receipt_upload(content: bytes, file_hash: str, is_pdf: bool, platfo
                     return None
             elif len(matches) == 1:
                 chosen = matches[0]
+            elif not matches and not is_pdf and matches_order_history(doc.text):
+                chosen = next(p for p in PARSERS if p.platform == "swiggy")
             else:
                 return None
             order = chosen.parse("", doc.text, doc.tables)
+            if not matches and not platform_hint:
+                order.needs_review = True
+                order.review_reasons.append("Swiggy inferred from screen layout. Verify the platform.")
             if platform_hint and len(matches) != 1:
                 order.needs_review = True
                 order.review_reasons.append("Platform was selected manually; verify it against the original")
@@ -118,6 +126,8 @@ def _process_receipt_upload(content: bytes, file_hash: str, is_pdf: bool, platfo
                 order.needs_review = True
                 order.review_reasons.append("OCR contains low-confidence text; verify against the original")
             validate_order(order)
+            if not is_pdf:
+                suggest_items(order, doc, content)
             return order
 
         try:
@@ -223,6 +233,14 @@ def patch_order_review(order_id: str, payload: ReviewUpdate) -> dict[str, object
     if not updated:
         raise HTTPException(status_code=404, detail="Order not found")
     return {"order_id": order_id, "needs_review": payload.needs_review}
+
+
+@app.delete("/orders")
+def reset_ledger(expected_count: int = Query(..., ge=1)) -> dict[str, int]:
+    try:
+        return {"deleted": clear_all_orders(expected_count=expected_count)}
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @app.delete("/orders/{order_id}")

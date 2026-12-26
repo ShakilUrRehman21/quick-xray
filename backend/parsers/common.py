@@ -46,6 +46,7 @@ def _get_ocr_engine():
 class OCRDiagnostics:
     scores: list[float] = field(default_factory=list)
     low_confidence_numeric: int = 0
+    boxes: list[list] = field(default_factory=list, repr=False)
 
     @property
     def uncertain(self) -> bool:
@@ -71,6 +72,139 @@ def _recognize_image(image: Image.Image, retry_rotation: bool = True) -> list:
                 if sum(len(str(r[1])) * float(r[2]) for r in (rotated or [])) > sum(len(str(r[1])) * float(r[2]) for r in (result or [])):
                     result = rotated
     return result or []
+
+
+def _column_price(token: str) -> str | None:
+    token = token.strip()
+    if _STANDALONE_MONEY_RE.fullmatch(token):
+        return token
+    # OCR can turn the currency symbol into a single letter or punctuation.
+    match = re.fullmatch(rf"([-+]?)\s*[^\d\s.,+%-]\s*({_NUMBER})", token)
+    return match[1] + match[2] if match else None
+
+
+def _price_digits(crop: Image.Image) -> Image.Image | None:
+    """Isolate digits only when the leading glyph has two rupee bars and a thin leg."""
+    mask = np.asarray(crop) < 185
+    height = crop.height
+    if height < 9:
+        return None
+    columns = mask.any(axis=0).astype(int)
+    edges = np.flatnonzero(np.diff(np.pad(columns, 1)))
+    for start, end in edges.reshape(-1, 2)[:2]:
+        glyph = mask[:, start:end]
+        if not glyph[:height // 3].any() and glyph.sum(axis=0).max() < height * .3:
+            continue  # leading minus
+        if not .4 * height <= end - start <= .8 * height or end >= crop.width - 1:
+            return None
+        density = glyph.mean(axis=1)
+        if (density[:height // 5].max() >= .8
+                and density[height // 4:height // 2].max() >= .75
+                and density[height // 8:height // 3].min() < .6
+                # A numeral such as 5 can have two bars, but its bowl also
+                # spans the bottom of the glyph. A rupee leg stays narrow.
+                and density[height * 4 // 5:].max() < .7
+                and density[height * 2 // 3:].mean() < .48):
+            return crop.crop((int(end), 0, crop.width, height))
+        break
+    return None
+
+
+def _align_bill_prices(result: list, image: Image.Image) -> list:
+    """Use the right edge shared by price boxes to repair misaligned or missed values."""
+    def bounds(entry):
+        xs, ys = zip(*entry[0])
+        return min(xs), max(xs), statistics.mean(ys), max(ys) - min(ys)
+
+    boxes = sorted(result, key=lambda entry: bounds(entry)[2])
+    header = next((i for i, entry in enumerate(boxes)
+                   if re.sub(r"[^a-z]", "", entry[1].lower()) == "billdetails"), None)
+    if header is None:
+        return result
+    body = boxes[header + 1:]
+    prices = [entry for entry in body if bounds(entry)[0] > image.width / 2
+              and _column_price(entry[1]) is not None]
+    if len(prices) < 2:
+        return result
+    edge = statistics.median(bounds(entry)[1] for entry in prices)
+    height = max(1, statistics.median(bounds(entry)[3] for entry in prices))
+    prices = [entry for entry in prices if abs(bounds(entry)[1] - edge) <= height]
+    if len(prices) < 2:
+        return result
+    left = min(bounds(entry)[0] for entry in prices) - height
+    output = list(result)
+    # Only normalize a currency-like glyph inside the observed price column.
+    for price in prices:
+        output.remove(price)
+        output.append((price[0], _column_price(price[1]), price[2]))
+    # Use a small sample of aligned rows to estimate the label/price baseline shift.
+    offsets = []
+    for row in body[:48]:
+        _, right, y, _ = bounds(row)
+        if right < left:
+            offsets.extend(dy for p in prices[:48] if abs(dy := bounds(p)[2] - y) < height * .5)
+    offset = statistics.median(offsets) if offsets else 0
+    used = set()
+    crops, positions = [], []
+    for entry in body:
+        label = entry[1].strip()
+        _, right, y, h = bounds(entry)
+        compact = re.sub(r"[^a-z]", "", label.lower())
+        discount = compact.startswith(("discount", "extradiscount"))
+        total = compact.endswith("billtotal")
+        if right >= left or not (re.search(r"[x×]\s*\d+\s*$", label, re.I) or classify_fee(label)
+                                 or discount or total or compact in ("taxes", "subscriptiontax", "itemtotal")):
+            continue
+        if is_free_delivery(label):
+            continue
+        candidates = [price for price in prices if id(price) not in used
+                      and abs(bounds(price)[2] - y) <= max(height, h) * .85]
+        aligned = None
+        center = y + offset
+        if candidates:
+            price = min(candidates, key=lambda p: abs(bounds(p)[2] - y))
+            used.add(id(price))
+            center = bounds(price)[2]
+            normalized = _column_price(price[1])
+            output.remove((price[0], normalized, price[2]))
+            aligned = ([[x, py + y - center] for x, py in price[0]], normalized, price[2])
+            output.append(aligned)
+            if not (discount or total) or not re.fullmatch(r"[-+]?\d+(?:\.\d+)?", price[1]):
+                continue
+        elif any(bounds(p)[0] >= left and abs(bounds(p)[2]-y) < height for p in body):
+            continue
+        if len(crops) >= 24:
+            continue
+        x0, x1 = max(0, int(left)), min(image.width, int(edge + height / 2))
+        y0, y1 = max(0, int(center - height * .65)), min(image.height, int(center + height * .65))
+        if x1 <= x0 or y1 <= y0:
+            continue
+        crop = image.crop((x0, y0, x1, y1)).convert("L")
+        ink = crop.point(lambda p: 255 if p < 185 else 0).getbbox()
+        if not ink or ink[3] - ink[1] < height * .3:
+            continue
+        crop = crop.crop(ink)
+        digits = _price_digits(crop)
+        if aligned and digits is None:
+            continue
+        crop = ImageOps.expand(digits or crop, border=3, fill="white")
+        crops.append(np.array(crop.convert("RGB")))
+        positions.append(([[x0,y0], [x1,y0], [x1,y1], [x0,y1]], aligned, digits is not None))
+    if crops:
+        with _OCR_INFERENCE_LOCK:
+            readings, _ = _get_ocr_engine().text_recognizer(crops)
+        for (bbox, aligned, isolated), (token, score) in zip(positions, readings):
+            value = _column_price(token)
+            if value is None or float(score) < (.4 if isolated else .5):
+                continue
+            if aligned:
+                # Only remove a spurious leading digit confirmed by the pixels.
+                if not re.fullmatch(r"[-+]?\d" + re.escape(value), aligned[1]):
+                    continue
+                output.remove(aligned)
+                bbox = aligned[0]
+            output.append((bbox, value, score))
+    return output
 
 
 def _ocr_result_to_text(result: list, diagnostics: OCRDiagnostics | None = None) -> str:
@@ -147,6 +281,11 @@ def extract_image_document(content: bytes) -> InvoiceDocument:
     else:
         image.thumbnail((2400, 2400), Image.Resampling.LANCZOS)
         result = _recognize_image(image)
+    result = _align_bill_prices(result, image)
+    # Keep coordinates in memory for optional review suggestions on incomplete images.
+    for points, token, _ in result:
+        xs, ys = zip(*points)
+        diagnostics.boxes.append([float(min(xs)), float(min(ys)), float(max(xs)), float(max(ys)), str(token)])
     return InvoiceDocument(_ocr_result_to_text(result, diagnostics), [], "ocr", diagnostics)
 
 
@@ -223,17 +362,32 @@ _DATE_FORMATS = (
     "%Y-%m-%d",
 )
 
+# Order-history screenshots may use month-first dates instead of invoice dates.
+_DELIVERED_DATE_RE = re.compile(
+    r"\b(?:order\s*delivered\s*on|ordered\s*on|order\s*placed\s*on|delivered\s*on|order\s*date)\s*[:\-]?\s*"
+    r"([A-Za-z]{3,9})\s*(\d{1,2})(?!\d)(?:st|nd|rd|th)?"
+    r"(?:[,\t ]+((?:19|20)\d{2})(?![\d:]|\s*[ap]m))?", re.IGNORECASE
+)
+
+_NUMBER = r"(?:[0-9]{1,2}(?:,[0-9]{2})+,[0-9]{3}|[0-9]+(?:,[0-9]{3})*)(?:\.[0-9]+)?"
 _AMOUNT_RE = re.compile(
-    r"[-+]?(?:₹|INR|Rs\.?)?\s*([0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?)"
+    rf"[-+]?(?:₹|INR|Rs\.?)?\s*({_NUMBER})"
 )
 
 _PIPE_ITEM_RE = re.compile(
     r"^(?:\d+[\.\)]\s*)?(.+?)\s*\|\s*Qty\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*\|\s*(?:Unit|Price)\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*\|\s*([0-9]+(?:\.[0-9]+)?)$",
     re.IGNORECASE,
 )
+_CURRENCY_MARKER = r"(?:₹|\?|₨|INR|Rs\.?|¥)"
 _QTY_X_ITEM_RE = re.compile(
-    r"^(?:\d+[\.\)]\s*)?(.+?)\s+[xX×]\s*([0-9]+(?:\.[0-9]+)?)\s+(?:₹|INR|Rs\.?)?\s*([0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?)$"
+    rf"^(?:\d+[.\)]\s*)?(.+?)\s+[x×]\s*([0-9]+(?:\.[0-9]+)?)(?:\s+|(?={_CURRENCY_MARKER}))(?:{_CURRENCY_MARKER}\s*)?({_NUMBER})$",
+    re.IGNORECASE,
 )
+_JOINED_ITEM_RE = re.compile(
+    rf"^(?:\d+[.\)]\s*)?(.+?)[x×]\s*([0-9]+(?:\.[0-9]+)?)(?:\s+|(?={_CURRENCY_MARKER}))(?:{_CURRENCY_MARKER}\s*)?({_NUMBER})$",
+    re.IGNORECASE,
+)
+_STANDALONE_MONEY_RE = re.compile(rf"^[-+]?\s*(?:{_CURRENCY_MARKER}\s*)?{_NUMBER}$", re.IGNORECASE)
 _GST_ROW_RE = re.compile(
     r"^\d+\s+(?:\d{3,14}\s+)?(.+?)\s+([0-9]+\.[0-9]{2})\s+([0-9]+\.[0-9]{2})\s+([0-9]+(?:\.[0-9]+)?)\s+([0-9]+\.[0-9]{2})\s+[0-9]+\.[0-9]{2}\s+([0-9]+\.[0-9]{2})\s+[0-9]+\.[0-9]{2}\s+([0-9]+\.[0-9]{2})\s+[0-9]+\.[0-9]{2}\s+([0-9]+\.[0-9]{2})\s+([0-9]+\.[0-9]{2})$"
 )
@@ -255,24 +409,42 @@ def parse_order_id(text: str, default_prefix: str) -> tuple[str, bool]:
     return f"{default_prefix}-REVIEW-{uuid.uuid4().hex[:6].upper()}", False
 
 
-def parse_order_date(text: str) -> tuple[datetime, bool]:
+def _receipt_date(text: str) -> tuple[datetime | None, str | None]:
     match = _DATE_RE.search(text)
-    if not match:
-        return datetime.now(timezone.utc), False
-    raw_date = _MULTI_SPACE_RE.sub(" ", match.group(1).strip())
-    for fmt in _DATE_FORMATS:
-        try:
-            return datetime.strptime(raw_date, fmt).replace(tzinfo=timezone.utc), True
-        except ValueError:
-            continue
-    return datetime.now(timezone.utc), False
+    if match:
+        raw_date = _MULTI_SPACE_RE.sub(" ", match.group(1).strip())
+        for fmt in _DATE_FORMATS:
+            try:
+                return datetime.strptime(raw_date, fmt).replace(tzinfo=timezone.utc), None
+            except ValueError:
+                continue
+    for delivered in _DELIVERED_DATE_RE.finditer(text):
+        month, day, year = delivered.groups()
+        # Validate even Feb 29 without assigning a year to the receipt.
+        for fmt in ("%B %d %Y", "%b %d %Y"):
+            try:
+                parsed = datetime.strptime(f"{month} {day} {year or '2000'}", fmt)
+            except ValueError:
+                continue
+            if year:
+                return parsed.replace(tzinfo=timezone.utc), None
+            return None, parsed.strftime("%m-%d")
+    return None, None
+
+
+def parse_order_date(text: str) -> tuple[datetime, bool]:
+    parsed, _ = _receipt_date(text)
+    return parsed or datetime.now(timezone.utc), parsed is not None
 
 
 def classify_fee(label: str) -> str | None:
     lower = label.lower()
     if re.search(r"\b(?:address|instructions|date|time|estimated|slot|contact|phone)\b", lower):
         return None
-    if any(k in lower for k in ("handling", "processing fee", "platform fee", "packaging charge", "packing fee", "convenience fee")):
+    compact = re.sub(r"[^a-z]", "", lower)
+    if re.match(r"^\d+\s*(?:months?|years?)\s*plan(?:\s*membership)?(?:\s|$)", lower):
+        return "handling_fee"
+    if any(k in compact for k in ("handling", "processingfee", "platformfee", "packagingcharge", "packagingfee", "restaurantpackaging", "packingfee", "conveniencefee")):
         return "handling_fee"
     if any(
         k in lower
@@ -289,9 +461,58 @@ def classify_fee(label: str) -> str | None:
         )
     ):
         return "surge_fee"
-    if re.search(r"\bdelivery\s*(?:partner\s*)?(?:fee|charge|charges|cost)\b", lower) or lower.strip() == "delivery" or re.match(r"^delivery\s*[:\s]\s*[0-9]", lower) or "shipping charge" in lower:
+    if re.search(r"\bdelivery\s*(?:partner\s*)?(?:fee|charge|charges|cost)\b", lower) or lower.strip() == "delivery" or re.match(r"^delivery\s*[:\s]\s*[0-9]", lower) or "shipping charge" in lower or compact.startswith(("deliveryfee", "deliverycharge", "deliverycost")):
         return "delivery_fee"
     return None
+
+
+def is_free_delivery(label: str) -> bool:
+    """A crossed-out price is informational when the receipt expressly says free."""
+    compact = re.sub(r"[^a-z]", "", label.lower())
+    return bool(re.search(r"\bfree\s*$|\bfree\s+with\b|\bfree\s+delivery\b|\bdelivery\s+free\b|\bwaived\b", label, re.IGNORECASE) or "freewith" in compact or compact.endswith("free"))
+
+
+def _bill_lines(text: str) -> list[str]:
+    """Restrict app-history screenshots to their bill section and reconnect split price rows."""
+    lines = [_MULTI_SPACE_RE.sub(" ", line.strip()) for line in text.splitlines() if line.strip()]
+    compact = lambda line: re.sub(r"[^a-z]", "", line.lower())
+    start = next((i for i, line in enumerate(lines) if compact(line) == "billdetails"), None)
+    if start is None:
+        return text.splitlines()
+    end = next((i for i in range(start + 1, len(lines)) if compact(lines[i]).startswith(("allconversationthreads", "paymentandbillingrelatedquery", "reorder"))), len(lines))
+    result = []
+    for line in lines[start + 1:end]:
+        if classify_fee(line) == "delivery_fee":
+            line = _DISTANCE_RE.sub(" ", line).strip()
+        if result and _STANDALONE_MONEY_RE.fullmatch(line):
+            previous = result[-1]
+            prev_compact = compact(previous)
+            # A detached amount belongs to a recognizable bill row, not arbitrary text.
+            if (re.search(r"[x×]\s*\d+(?:\.\d+)?$", previous, re.IGNORECASE)
+                    or (not re.search(r"\d\s*$", previous) and (classify_fee(previous) or prev_compact.startswith(("itemtotal", "subtotal", "discount", "coupon", "tax", "billtotal", "paidviacashbilltotal"))))):
+                result[-1] = previous + " " + line
+                continue
+        if result and line.lower() == "free" and classify_fee(result[-1]) == "delivery_fee":
+            result[-1] += " FREE"
+            continue
+        result.append(line)
+    # A second line such as "10 Pcs" is a pack description, not a purchase quantity.
+    merged = []
+    for line in result:
+        if merged and re.fullmatch(
+            r"(?:\d+\s*(?:pcs?|pieces?|servings?|ml|g|kg|litres?)"
+            r"|(?:regular|small|medium|large|quarter|qtr|half|full)(?:\s*(?:\([^()]*\)|\[[^\]]*\]))?)",
+            line, re.I,
+        ):
+            match = re.search(r"[x×]\s*\d+(?:\s+.*)?$", merged[-1], re.I)
+            if match:
+                merged[-1] = f"{merged[-1][:match.start()].strip()} ({line}) {match.group()}"
+                continue
+        merged.append(line)
+    return merged
+
+
+_DISTANCE_RE = re.compile(r"\d+(?:[.,]\d+)?\s*(?:kms?|kilomet(?:er|re)s?|miles?)\b", re.I)
 
 
 def extract_invoice_document(pdf_path: str, force_ocr: bool = False) -> InvoiceDocument:
@@ -413,7 +634,7 @@ def parse_invoice_tables(
             if re.search(r"\b(discount|coupon|savings)\b", label):
                 discount += abs(row_total)
                 continue
-            if label in {"tax", "gst", "cgst", "sgst", "igst", "total tax"}:
+            if label in {"tax", "taxes", "gst", "cgst", "sgst", "igst", "total tax"}:
                 tax += row_total
                 continue
             if _is_product_header(label):
@@ -426,7 +647,8 @@ def parse_invoice_tables(
                 handling_fee += row_total
                 continue
             if fee_kind == "delivery_fee":
-                delivery_fee += row_total
+                if not is_free_delivery(" ".join(cells)):
+                    delivery_fee += row_total
                 continue
             if fee_kind == "surge_fee":
                 surge_fee += row_total
@@ -497,8 +719,9 @@ def parse_invoice_text(
     last_gst_item: LineItem | None = None
     explicit_grand = False
     text_table_columns: int | None = None
+    app_bill = any(re.sub(r"[^a-z]", "", line.lower()) == "billdetails" for line in text.splitlines())
 
-    for raw_line in text.splitlines():
+    for raw_line in _bill_lines(text):
         line = _MULTI_SPACE_RE.sub(" ", raw_line.strip())
         if not line:
             last_gst_item = None
@@ -552,10 +775,16 @@ def parse_invoice_text(
         # OCR sometimes joins the quantity separator to a preceding size unit
         # (e.g. "500 mlx 1 33.00"). Only repair known numeric-unit suffixes,
         # rather than making whitespace optional for arbitrary product names.
-        item_line = re.sub(r"(?i)(\b\d+(?:\.\d+)?\s*(?:ml|kg|g|l|pcs?|pack))(?=[x×]\s*\d)", r"\1 ", line)
+        item_line = re.sub(r"(?i)((?<!\d)\d+(?:\.\d+)?\s*(?:ml|kg|g|l|pcs?|pack))(?=[x×]\s*\d)", r"\1 ", line)
         qty_x_match = _QTY_X_ITEM_RE.match(item_line)
+        if qty_x_match is None and app_bill:
+            joined = _JOINED_ITEM_RE.match(item_line)
+            if joined and any(c.isalpha() for c in joined.group(1)):
+                qty_x_match = joined
         if qty_x_match:
             raw_name = qty_x_match.group(1).strip()
+            if app_bill or (item_line != line and " " not in raw_name):
+                raw_name = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", raw_name)
             qty = float(qty_x_match.group(2))
             total_price = float(qty_x_match.group(3).replace(",", ""))
             unit_price = round(total_price / qty, 2) if qty > 0 else total_price
@@ -571,6 +800,7 @@ def parse_invoice_text(
             continue
 
         lower = line.lower()
+        compact = re.sub(r"[^a-z]", "", lower)
         # OCR may flatten a digital invoice table into whitespace-separated rows.
         # Only enable this fallback after an explicit line-item header.
         if (re.search(r"\b(?:item|product|description|particulars)\b", lower)
@@ -580,10 +810,23 @@ def parse_invoice_text(
             continue
         # Footer totals usually contain the payable amount as their last number.
         # Ignore percentage-only lines and prevent later generic totals from overwriting explicit totals.
-        amounts = list(_AMOUNT_RE.finditer(line))
-        amount = parse_float(amounts[-1].group(0)) if amounts else 0.0
         fee_kind = classify_fee(lower)
-        if fee_kind is not None and any(ch.isdigit() for ch in line):
+        monetary_text = _DISTANCE_RE.sub(" ", line) if fee_kind else line
+        if app_bill and fee_kind:
+            # A struck-through old price can touch the current one in OCR.
+            # Split only two complete, fixed-precision prices at the row end.
+            monetary_text = re.sub(
+                r"(?<![\d.,])(\d+\.\d{2})(\d+\.\d{2})$", r"\1 \2", monetary_text,
+            )
+        if app_bill and fee_kind == "handling_fee":
+            monetary_text = re.sub(r"^\d+\s*(?=(?:months?|years?)\s*plan)", "", monetary_text, flags=re.I)
+        if app_bill and compact.startswith(("discount", "extradiscount")):
+            monetary_text = re.sub(r"\([^)]*\)", "", monetary_text)
+        amounts = list(_AMOUNT_RE.finditer(monetary_text))
+        amount = parse_float(amounts[-1].group(0)) if amounts else 0.0
+        if fee_kind == "delivery_fee" and is_free_delivery(lower):
+            continue
+        if fee_kind is not None and amounts:
             if fee_kind == "handling_fee":
                 handling_fee += amount
             elif fee_kind == "delivery_fee":
@@ -592,30 +835,30 @@ def parse_invoice_text(
                 surge_fee += amount
             continue
 
-        if re.search(r"\b(?:tax|gst)\b", lower) and not re.search(
+        if (re.search(r"\b(?:tax|taxes|gst)\b", lower) or compact == "subscriptiontax") and not re.search(
             r"\b(?:taxable|gstin|tax invoice|reverse charge)\b", lower
         ):
             if any(ch.isdigit() for ch in line):
                 tax += amount
             continue
 
-        if re.search(r"\b(?:discount|coupon|promo|savings)\b", lower) and any(
+        if (re.search(r"\b(?:discount|coupon|promo|savings)\b", lower) or compact.startswith(("discountapplied", "extradiscount"))) and any(
             ch.isdigit() for ch in line
         ):
             discount += abs(amount)
             continue
 
-        if re.search(r"\b(?:subtotal|sub total|item total|items subtotal|basket value|cart total)\b", lower) and any(
+        if (re.search(r"\b(?:subtotal|sub total|item total|items subtotal|basket value|cart total)\b", lower) or compact.startswith(("itemtotal", "itemssubtotal", "subtotal"))) and any(
             ch.isdigit() for ch in line
         ):
             subtotal = amount
             text_table_columns = None
             continue
 
-        if re.search(
+        if (re.search(
             r"\b(?:grand total|total payable|bill total|net payable|paid amount|amount paid|amount payable|to pay|final amount)\b",
             lower,
-        ) and any(ch.isdigit() for ch in line):
+        ) or compact.startswith(("billtotal", "paidviacashbilltotal", "grandtotal", "totalpayable", "amountpayable"))) and any(ch.isdigit() for ch in line):
             grand_total = amount
             explicit_grand = True
             text_table_columns = None
@@ -629,7 +872,7 @@ def parse_invoice_text(
             continue
 
         if text_table_columns is not None:
-            number = r"([0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?)"
+            number = rf"({_NUMBER})"
             pattern = r"^(?:\d+[.)]\s*)?(.+?)" + (r"\s+" + number) * text_table_columns + r"$"
             match = re.match(pattern, line)
             if match:
@@ -667,7 +910,7 @@ def build_parsed_order(
     else:
         extracted_text = text
     order_id, id_found = parse_order_id(extracted_text, default_prefix)
-    order_date, date_found = parse_order_date(extracted_text)
+    order_date, receipt_month_day = _receipt_date(extracted_text)
 
     line_items: list[LineItem] = []
     handling_fee = 0.0
@@ -700,6 +943,11 @@ def build_parsed_order(
     if subtotal is None:
         subtotal = round(sum(item.total_price for item in line_items), 2)
 
+    summary = None
+    if grand_total is None and re.search(r"bill\s*details", extracted_text, re.I):
+        summary = re.search(rf"(?im)^delivered\s*,\s*\d+\s*[il1]tems?\s*,\s*(?:R|{_CURRENCY_MARKER})?\s*({_NUMBER})\s*$", extracted_text)
+        if summary:
+            grand_total = parse_float(summary[1])
     grand_total_found = grand_total is not None
     if grand_total is None:
         grand_total = round(
@@ -708,12 +956,19 @@ def build_parsed_order(
         )
 
     reasons = []
+    for line in _bill_lines(extracted_text):
+        if (classify_fee(line) == "delivery_fee" and not is_free_delivery(line)
+                and not _AMOUNT_RE.search(_DISTANCE_RE.sub(" ", line))):
+            reasons.append("Delivery price unreadable; verify the charge against the receipt")
+            break
     if conflicting_totals:
         reasons.append("Text and table line totals disagree")
     if not id_found:
         reasons.append("Receipt number not found")
-    if not date_found:
-        reasons.append("Receipt date not found")
+    if order_date is None:
+        reasons.append("Receipt year missing" if receipt_month_day else "Receipt date not found")
+    if summary:
+        reasons.append("Total taken from the order summary. Check for missing bill rows.")
     if not grand_total_found:
         reasons.append("Printed grand total not found")
     if not line_items:
@@ -723,7 +978,8 @@ def build_parsed_order(
     return ParsedOrder(
         order_id=order_id,
         platform=platform,
-        order_date=order_date,
+        order_date=order_date or datetime.now(timezone.utc),
+        receipt_month_day=receipt_month_day,
         subtotal=round(subtotal, 2),
         handling_fee=round(handling_fee, 2),
         delivery_fee=round(delivery_fee, 2),

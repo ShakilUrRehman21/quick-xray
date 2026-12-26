@@ -52,21 +52,32 @@ export function fetchPlatformStats(): Promise<PlatformStat[]> {
   return requestJson<PlatformStat[]>("/stats/platforms");
 }
 
-export function fetchOrders(options: {
-  needsReview?: boolean; limit?: number; offset?: number;
-  platform?: Platform; search?: string; signal?: AbortSignal;
-} = {}): Promise<ParsedOrder[]> {
+export function fetchOrders(
+  options: {
+    needsReview?: boolean;
+    limit?: number;
+    offset?: number;
+    platform?: Platform;
+    search?: string;
+    signal?: AbortSignal;
+  } = {},
+): Promise<ParsedOrder[]> {
   const params = new URLSearchParams();
-  if (options.needsReview !== undefined) params.set("needs_review", String(options.needsReview));
+  if (options.needsReview !== undefined)
+    params.set("needs_review", String(options.needsReview));
   params.set("limit", String(options.limit ?? 50));
   params.set("offset", String(options.offset ?? 0));
   if (options.platform) params.set("platform", options.platform);
   if (options.search) params.set("search", options.search);
-  return requestJson<ParsedOrder[]>(`/orders?${params}`, { signal: options.signal });
+  return requestJson<ParsedOrder[]>(`/orders?${params}`, {
+    signal: options.signal,
+  });
 }
 
-export function deleteOrder(orderId: string): Promise<{status: string}> {
-  return requestJson(`/orders/${encodeURIComponent(orderId)}`, {method: "DELETE"});
+export function deleteOrder(orderId: string): Promise<{ status: string }> {
+  return requestJson(`/orders/${encodeURIComponent(orderId)}`, {
+    method: "DELETE",
+  });
 }
 
 export type UploadOutcome =
@@ -75,15 +86,24 @@ export type UploadOutcome =
   | { status: "duplicate"; message: string }
   | { status: "error"; message: string };
 
-export async function uploadInvoice(file: File, platform?: Platform): Promise<UploadOutcome> {
+export async function uploadInvoice(
+  file: File,
+  platform?: Platform,
+): Promise<UploadOutcome> {
   const formData = new FormData();
   formData.append("file", file);
 
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}/upload${platform ? "?platform=" + platform : ""}`, { method: "POST", body: formData });
+    res = await fetch(
+      `${API_BASE}/upload${platform ? "?platform=" + platform : ""}`,
+      { method: "POST", body: formData },
+    );
   } catch {
-    return { status: "error", message: "Could not reach the local receipt server. Retry this file." };
+    return {
+      status: "error",
+      message: "Could not reach the local receipt server. Retry this file.",
+    };
   }
 
   if (res.status === 409) {
@@ -117,7 +137,7 @@ export async function uploadInvoice(file: File, platform?: Platform): Promise<Up
 
 export function updateOrderReview(
   orderId: string,
-  payload: ReviewUpdatePayload
+  payload: ReviewUpdatePayload,
 ): Promise<{ order_id: string; needs_review: boolean }> {
   return requestJson<{ order_id: string; needs_review: boolean }>(
     `/orders/${encodeURIComponent(orderId)}/review`,
@@ -125,13 +145,21 @@ export function updateOrderReview(
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
-    }
+    },
   );
 }
 
 export function seedDemoOrders(): Promise<{ inserted: number }> {
   return requestJson<{ inserted: number }>("/demo/seed", {
     method: "POST",
+  });
+}
+
+export function resetLedger(
+  expectedCount: number,
+): Promise<{ deleted: number }> {
+  return requestJson(`/orders?expected_count=${expectedCount}`, {
+    method: "DELETE",
   });
 }
 

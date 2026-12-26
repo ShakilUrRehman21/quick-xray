@@ -1,5 +1,15 @@
 # Python / Backend
 backend/.venv/
+ml/.venv/
+ml/data/
+*.npz
+*.traineddata
+*.onnx
+*.duckdb.*
+*.db
+*.sqlite*
+# Local exports and generated reports
+/output/
 __pycache__/
 *.py[cod]
 .pytest_cache/

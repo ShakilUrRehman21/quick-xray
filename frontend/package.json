@@ -6,7 +6,8 @@
     "dev": "next dev --hostname 127.0.0.1",
     "build": "next build",
     "start": "next start --hostname 127.0.0.1",
-    "lint": "eslint"
+    "lint": "eslint",
+    "format:check": "prettier --check \"src/app/**/page.tsx\" src/components/{CommandPalette,Design,ReceiptRow,UploadDrawer,WorkspaceShell}.tsx src/lib/{api,types}.ts"
   },
   "dependencies": {
     "@types/three": "^0.187.0",
@@ -25,6 +26,7 @@
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
+    "prettier": "3.6.2",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
   }

@@ -29,10 +29,17 @@ class LineItem(BaseModel):
         return self.raw_name
 
 
+class ItemSuggestion(BaseModel):
+    raw_name: str = Field(min_length=1, max_length=500)
+    quantity: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    total_price: NonnegativeMoney | None = None
+
+
 class ParsedOrder(BaseModel):
     order_id: str
     platform: Literal["blinkit", "zepto", "swiggy"]
     order_date: datetime
+    receipt_month_day: str | None = None
     subtotal: float = 0.0
     handling_fee: float = 0.0
     delivery_fee: float = 0.0
@@ -46,6 +53,7 @@ class ParsedOrder(BaseModel):
     receipt_number: str | None = None
     extraction_method: Literal["pdf", "ocr", "mixed", "sample", "unknown"] = "unknown"
     review_reasons: list[str] = Field(default_factory=list)
+    item_suggestions: list[ItemSuggestion] = Field(default_factory=list)
 
 
 class UploadResponse(BaseModel):

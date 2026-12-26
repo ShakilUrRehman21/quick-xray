@@ -200,6 +200,48 @@ def test_clear_all_orders_respects_foreign_keys(
     db.clear_all_orders()
     assert db.get_orders() == []
 
+def test_reset_rolls_back_on_schema_failure(monkeypatch, tmp_path):
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "rollback.duckdb"))
+    db.init_db()
+    original = _make_order()
+    db.insert_order(original)
+
+    def fail_recreate(conn):
+        raise RuntimeError("injected schema error")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(db, "init_db", fail_recreate)
+        with pytest.raises(RuntimeError, match="injected schema error"):
+            db.clear_all_orders(expected_count=1)
+
+    restored, = db.get_orders()
+    assert restored.order_id == original.order_id
+    assert restored.line_items == original.line_items
+    assert db.clear_all_orders(expected_count=1) == 1
+    assert db.clear_all_orders(expected_count=0) == 0
+    db.insert_order(original)
+    assert db.get_orders()[0].line_items == original.line_items
+    with db.get_connection() as conn, pytest.raises(duckdb.ConstraintException):
+        conn.execute("INSERT INTO line_items VALUES ('x', 'missing', 'Tea', 'tea', 1, 2, 2)")
+
+
+def test_ledger_reset_checks_count_and_clears_imports_and_samples() -> None:
+    db.insert_order(_make_order(order_id="IMPORT", file_hash="upload-hash"))
+    with TestClient(main.app) as client:
+        assert client.post("/demo/seed").status_code == 200
+        assert client.delete("/orders").status_code == 422
+        assert client.delete("/orders?expected_count=8").status_code == 409
+        assert client.get("/stats/overview").json()["total_orders"] == 9
+        assert client.delete("/orders?expected_count=9").json() == {"deleted": 9}
+        stats = client.get("/stats/overview").json()
+        assert stats["total_orders"] == stats["total_spend"] == stats["needs_review_count"] == 0
+        with db.get_connection() as conn:
+            assert conn.execute("SELECT COUNT(*) FROM line_items").fetchone()[0] == 0
+        assert not db.file_hash_exists("upload-hash")
+        db.insert_order(_make_order(order_id="IMPORT", file_hash="upload-hash"))
+        assert len(client.get("/orders").json()) == 1
+
+
 def test_demo_reset_never_deletes_real_uploads() -> None:
     db.insert_order(_make_order(order_id="REAL", file_hash="real-hash"))
     with TestClient(main.app) as client:
@@ -461,3 +503,119 @@ def test_cross_format_duplicate_receipt_and_animated_image(monkeypatch):
         append_images=[Image.new("RGB", (20, 20), "black")], duration=100)
     with pytest.raises(ValueError, match="Animated"):
         extract_image_document(animation.getvalue())
+
+
+def test_food_order_screenshot_ocr_end_to_end():
+    """A small-font, two-column app receipt with a struck-through delivery fee."""
+    from io import BytesIO
+    from PIL import Image, ImageDraw, ImageFont
+    image = Image.new("RGB", (720, 1600), "white")
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.load_default(size=22)
+    header = ImageFont.load_default(size=25)
+    draw.text((45, 100), "ORDER #FOOD-DEMO-321", font=header, fill="black")
+    draw.text((45, 140), "Delivered, 1 Item, Rs 71", font=font, fill="#686868")
+    draw.text((45, 475), "Order delivered on October 23, 9:54 PM", font=font, fill="#686868")
+    draw.rectangle((0, 690, 720, 790), fill="#f0f0f0")
+    draw.text((25, 728), "BILL DETAILS", font=header, fill="#424242")
+    rows = [
+        ("Blue Berry Cheesecake Slice x 1", "Rs 199"),
+        ("Item Total", "Rs 199"),
+        ("Restaurant Packaging", "Rs 10"),
+        ("Platform fee with GST", "Rs 17.98"),
+        ("Discount Applied (OFFER)", "-Rs 159.20"),
+        ("Delivery Fee (FREE with Swiggy One) | 1.6 kms", "45 FREE"),
+        ("Taxes", "Rs 3.49"),
+        ("Paid Via Cash          Bill Total", "Rs 71"),
+    ]
+    for i, (label, value) in enumerate(rows):
+        y = 830 + i * 48
+        draw.text((26, y), label, font=font, fill="#686868")
+        draw.text((694, y), value, font=font, fill="#252525", anchor="ra")
+    draw.text((26, 1280), "ALL CONVERSATION THREADS", font=header, fill="#424242")
+    draw.text((26, 1360), "Payment and billing related query", font=font, fill="#686868")
+    buf = BytesIO()
+    image.save(buf, "PNG")
+    with TestClient(main.app) as client:
+        response = client.post("/upload", files={"file": ("food-history.png", buf.getvalue(), "image/png")})
+        assert response.status_code == 200, response.text
+        order = response.json()["order"]
+        assert order["platform"] == "swiggy"
+        assert order["receipt_number"] == "FOOD-DEMO-321"
+        assert len(order["line_items"]) == 1, order
+        assert order["subtotal"] == 199
+        assert order["handling_fee"] == 27.98
+        assert order["delivery_fee"] == 0
+        assert order["tax"] == 3.49
+        assert order["discount"] == 159.2
+        assert order["grand_total"] == 71
+        assert response.json()["is_valid"] is True
+        assert order["needs_review"] is True
+        assert "Receipt year missing" in order["review_reasons"]
+        assert client.get("/orders").json()[0]["receipt_month_day"] == "10-23"
+        url = "/orders/" + order["order_id"] + "/review"
+        assert client.patch(url, json={"needs_review": False}).status_code == 422
+        approved = client.patch(url, json={"needs_review": False, "order_date": "2025-10-23T00:00:00Z"})
+        assert approved.status_code == 200, approved.text
+        saved = client.get("/orders").json()[0]
+        assert saved["receipt_month_day"] is None
+        assert saved["order_date"].startswith("2025-10-23")
+
+def test_suggestions_gracefully_handle_missing_and_corrupt_models(monkeypatch, tmp_path):
+    from parsers import hybrid
+    from parsers.common import InvoiceDocument, OCRDiagnostics
+
+    monkeypatch.setattr(hybrid, "DATA", tmp_path)
+    doc = InvoiceDocument("Tea", [], "ocr", OCRDiagnostics(boxes=[[0, 0, 10, 10, "Tea"]]))
+    order = _make_order().model_copy(update={"line_items": [], "needs_review": True})
+    hybrid.suggest_items(order, doc, b"")
+    assert order.needs_review and not order.item_suggestions
+    folder = tmp_path / "rounds"
+    folder.mkdir()
+    for name in ("best.npz", "vocabulary.json", "config.json"):
+        (folder / name).write_bytes(b"broken")
+    hybrid.suggest_items(order, doc, b"")
+    assert order.needs_review and not order.item_suggestions
+
+
+def test_image_suggestions_stay_out_of_items_until_review(monkeypatch, tmp_path):
+    from parsers import hybrid
+    from parsers.common import InvoiceDocument, OCRDiagnostics
+    folder = tmp_path / 'data' / 'rounds'
+    folder.mkdir(parents=True)
+    for filename in ('best.npz', 'config.json', 'vocabulary.json'):
+        (folder / filename).touch()
+    monkeypatch.setattr(hybrid, 'DATA', tmp_path / 'data')
+    text = "Swiggy\nOrder ID: TEST-9123\nOrder Date: 15-Nov-2025\nSubtotal 80\nGrand Total 80"
+    doc = InvoiceDocument(text, [], 'ocr', OCRDiagnostics(boxes=[[0,0,50,10,'Lemon Tea']]))
+    monkeypatch.setattr(main, 'extract_image_document', lambda _: doc)
+    proposed = {'raw_name': 'Lemon Tea', 'quantity': 2, 'total_price': 80}
+    monkeypatch.setattr(hybrid, 'infer', lambda *args: [proposed])
+    with TestClient(main.app) as client:
+        response = client.post('/upload', files={'file': ('test.png', b'\x89PNG\r\n\x1a\ntest', 'image/png')})
+        assert response.status_code == 200, response.text
+        order = client.get('/orders?needs_review=true').json()[0]
+        assert order['item_suggestions'] == [proposed]
+        assert order['line_items'] == []
+        url = '/orders/' + order['order_id'] + '/review'
+        assert client.patch(url, json={'needs_review': False}).status_code == 422
+        approved = client.patch(url, json={'needs_review': False, 'receipt_number': 'TEST-9123',
+            'order_date': '2025-11-15T00:00:00Z', 'line_items': [proposed]})
+        assert approved.status_code == 200, approved.text
+        saved = client.get('/orders').json()[0]
+        assert saved['item_suggestions'] == []
+        assert saved['line_items'][0]['quantity'] == 2
+
+
+def test_complete_receipt_skips_model():
+    from parsers.hybrid import needs_items
+    assert not needs_items(_make_order())
+
+
+def test_joined_units_and_indian_grouping():
+    from parsers.common import parse_invoice_text
+    items, *_, subtotal, total = parse_invoice_text(
+        'FreshSpices200gx2 1,20,000.00\nSubtotal 1,20,000.00\nGrand Total Rs. 1,20,000.00')
+    assert subtotal == total == 120000
+    assert [(i.raw_name, i.quantity, i.total_price) for i in items] == [('Fresh Spices200g', 2, 120000)]
+    assert not parse_invoice_text('ReferenceABCx3 100.00')[0]
